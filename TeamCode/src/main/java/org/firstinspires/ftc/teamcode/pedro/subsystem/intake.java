@@ -39,6 +39,11 @@ public class intake {
         double dt = (now - lastUpdateTime) / 1e9;
         lastUpdateTime = now;
 
+        // Drop forward power immediately when outtake takes over.
+        if (targetPower < 0 && currentPower > 0) {
+            currentPower = 0;
+        }
+
         double maxChange = RAMP_RATE * dt;
         double difference = targetPower - currentPower;
 

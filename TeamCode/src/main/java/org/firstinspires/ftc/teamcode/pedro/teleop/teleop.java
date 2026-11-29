@@ -76,19 +76,26 @@ public class teleop extends OpMode {
             }
         }
 
-        if (gamepad1.rightTriggerWasPressed()) {
-            intakePresses++;
-            if (intakePresses % 2 == 0) {
-                flywheelPresses = 0;
+        boolean outtakeRunning = gamepad1.left_trigger > 0.5;
+        boolean intakePressed = gamepad1.rightTriggerWasPressed();
+        boolean flywheelPressed = gamepad1.rightBumperWasPressed();
+        if (outtakeRunning) {
+            // Outtake cancels both toggles, including button presses while reversing.
+            intakePresses = 0;
+            flywheelPresses = 0;
+        } else {
+            if (intakePressed) {
+                intakePresses++;
+                if (intakePresses % 2 == 0) {
+                    flywheelPresses = 0;
+                }
             }
-        }
-        if (gamepad1.rightBumperWasPressed()) {
-            flywheelPresses++;
+            if (flywheelPressed) {
+                flywheelPresses++;
+            }
         }
         boolean intakeRunning = intakePresses % 2 != 0;
         boolean flywheelRunning = flywheelPresses % 2 != 0;
-        // Hold the left trigger to outtake; releasing it resumes the intake toggle state.
-        boolean outtakeRunning = gamepad1.left_trigger > 0.5;
         if (outtakeRunning) {
             intake.setPowerGradual(-1);
         } else if (intakeRunning) {
@@ -97,51 +104,43 @@ public class teleop extends OpMode {
             intake.setPowerGradual(0);
         }
 
+        boolean nectarDetected = nectar.nectarPresent(telemetry);
+        double flywheelTarget = 1700.0 + (nectarDetected ? 100.0 : 0.0);
+        turret.setFlywheelVelocity(flywheelRunning ? flywheelTarget : 0);
         follower.update();
         turret.trackHive(follower.pose(), telemetry);
-        // The turret always aims at the HIVE; the flywheel only spins while the turret is activated.
-        // Existing goal offsets are expressed relative to PLAY. Keep Pinpoint in field coordinates.
-        turret.aimAtGoal(fieldToPlayFrame.compose(follower.pose()), telemetry);
-        if (flywheelRunning) {
-            turret.setFlywheelVelocity(1700.0);
-        } else {
-            turret.setFlywheelVelocity(0);
+
+        boolean manualTurret = gamepad2.b || gamepad2.x;
+        if (!outtakeRunning) {
+            if (manualTurret) {
+                turret.moveTurretManual(gamepad2.b ? 1 : 0);
+            } else {
+                // Keep Pinpoint in field coordinates and aim using the PLAY-relative pose.
+                turret.aimAtGoal(fieldToPlayFrame.compose(follower.pose()), telemetry);
+            }
         }
 
-        if (gamepad2.b) {
-            turret.moveTurretManual(1);
-        } else if (gamepad2.x) {
-            turret.moveTurretManual(0);
-        }
-        // Keep the linkage open while nectar is detected; close only after 0.35 s with no detection.
-        // Gamepad 2 Y / A still override while held.
-        if (nectar.nectarPresent(telemetry)) {
+        // Open the linkage after 0.35 s without nectar unless gamepad 2 commands it.
+        long now = System.nanoTime();
+        if (nectarDetected) {
             nectarMissingSinceNanos = -1;
-            turret.moveLink("close");
-        } else {
-            long now = System.nanoTime();
-            if (nectarMissingSinceNanos < 0) {
-                nectarMissingSinceNanos = now;
-            }
-            if (now - nectarMissingSinceNanos >= 350_000_000L) {
-                turret.moveLink("open");
-            } else {
-                turret.moveLink("close");
-            }
+        } else if (nectarMissingSinceNanos < 0) {
+            nectarMissingSinceNanos = now;
         }
         if (gamepad2.y) {
             turret.moveLink("open");
         } else if (gamepad2.a) {
             turret.moveLink("close");
+        } else {
+            boolean openLink = nectarMissingSinceNanos >= 0 && now - nectarMissingSinceNanos >= 350_000_000L;
+            turret.moveLink(openLink ? "open" : "close");
         }
-        if (gamepad2.left_trigger_pressed) {
+
+        if (outtakeRunning || gamepad2.left_trigger_pressed) {
             turret.moveBlocker("open");
         } else if (gamepad2.left_bumper) {
             turret.moveBlocker("close");
-        }
-
-        // Keep the blocker open while the turret is moving, otherwise close it during intake.
-        if (outtakeRunning || flywheelRunning || gamepad2.b || gamepad2.x) {
+        } else if (flywheelRunning || manualTurret) {
             turret.moveBlocker("open");
         } else if (intakeRunning) {
             turret.moveBlocker("close");
@@ -153,6 +152,7 @@ public class teleop extends OpMode {
         telemetry.addData("Target Position(loaderLeft)", loader.loaderLeft.getPosition());
         telemetry.addData("Target Position(loaderRight)", loader.loaderRight.getPosition());
         telemetry.addData("Intake running", intakeRunning);
+        telemetry.addData("Outtake running", outtakeRunning);
         telemetry.addData("Turret flywheel on", flywheelRunning);
         telemetry.update();
     }
