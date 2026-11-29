@@ -6,8 +6,6 @@ import com.qualcomm.robotcore.hardware.NormalizedRGBA;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
-import org.firstinspires.ftc.teamcode.pedro.Constants;
-
 import com.qualcomm.robotcore.hardware.DistanceSensor;
 
 /**
@@ -24,8 +22,8 @@ public class nectarSensors {
     private NormalizedColorSensor right;
 
     public void init(HardwareMap hardwareMap) {
-        left = hardwareMap.tryGet(NormalizedColorSensor.class, Constants.COLOR_LEFT_SENSOR_NAME);
-        right = hardwareMap.tryGet(NormalizedColorSensor.class, Constants.COLOR_RIGHT_SENSOR_NAME);
+        left = hardwareMap.tryGet(NormalizedColorSensor.class, "colorLeft");
+        right = hardwareMap.tryGet(NormalizedColorSensor.class, "colorRight");
     }
 
     /** True if either sensor currently sees a red or blue NECTAR. */

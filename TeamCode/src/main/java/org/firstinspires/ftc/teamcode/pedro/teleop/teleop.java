@@ -11,7 +11,7 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.nectarSensors;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
-@TeleOp(name = Constants.DRIVER_TELEOP_NAME)
+@TeleOp(name = "23382 Teleop")
 public class teleop extends OpMode {
 
     private Follower follower;
@@ -103,7 +103,7 @@ public class teleop extends OpMode {
         // Existing goal offsets are expressed relative to PLAY. Keep Pinpoint in field coordinates.
         turret.aimAtGoal(fieldToPlayFrame.compose(follower.pose()), telemetry);
         if (flywheelRunning) {
-            turret.setFlywheelVelocity(Constants.TURRET_FLYWHEEL_SHOT_TICKS_PER_SEC);
+            turret.setFlywheelVelocity(1700.0);
         } else {
             turret.setFlywheelVelocity(0);
         }
@@ -113,7 +113,7 @@ public class teleop extends OpMode {
         } else if (gamepad2.x) {
             turret.moveTurretManual(0);
         }
-        // Keep the linkage open while nectar is detected; close only after 0.5 s with no detection.
+        // Keep the linkage open while nectar is detected; close only after 0.35 s with no detection.
         // Gamepad 2 Y / A still override while held.
         if (nectar.nectarPresent(telemetry)) {
             nectarMissingSinceNanos = -1;
@@ -123,7 +123,7 @@ public class teleop extends OpMode {
             if (nectarMissingSinceNanos < 0) {
                 nectarMissingSinceNanos = now;
             }
-            if (now - nectarMissingSinceNanos >= 500_000_000L) {
+            if (now - nectarMissingSinceNanos >= 350_000_000L) {
                 turret.moveLink("open");
             } else {
                 turret.moveLink("close");

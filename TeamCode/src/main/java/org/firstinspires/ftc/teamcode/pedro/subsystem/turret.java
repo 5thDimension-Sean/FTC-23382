@@ -31,31 +31,26 @@ public class turret {
 
 
     public void init(HardwareMap hardwareMap){
-        limelight = hardwareMap.get(Limelight3A.class, Constants.LIMELIGHT_NAME);
+        limelight = hardwareMap.get(Limelight3A.class, "limelight");
         limelight.setPollRateHz(100);
         limelight.start();
         limelight.pipelineSwitch(LimelightFrames.PIPELINE);
 
-        linkage = hardwareMap.get(ServoImplEx.class, Constants.TURRET_LINKAGE_SERVO_NAME);
+        linkage = hardwareMap.get(ServoImplEx.class, "linkage");
         linkage.setPwmRange(new PwmControl.PwmRange(500, 2500));
 
-        turretServo = hardwareMap.get(ServoImplEx.class, Constants.TURRET_ROTATION_SERVO_NAME);
+        turretServo = hardwareMap.get(ServoImplEx.class, "turretServo");
         turretServo.setPwmRange(new PwmControl.PwmRange(500, 2500));
         turretServo.setDirection(Servo.Direction.REVERSE);
 
-        blocker = hardwareMap.get(ServoImplEx.class, Constants.TURRET_BLOCKER_SERVO_NAME);
+        blocker = hardwareMap.get(ServoImplEx.class, "blocker");
         blocker.setPwmRange(new PwmControl.PwmRange(500, 2500));
 
 
-        flywheel = hardwareMap.get(DcMotorEx.class, Constants.TURRET_FLYWHEEL_MOTOR_NAME);
+        flywheel = hardwareMap.get(DcMotorEx.class, "turret");
         flywheel.setPower(0);
         flywheel.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        flywheel.setVelocityPIDFCoefficients(
-                Constants.TURRET_FLYWHEEL_KP,
-                Constants.TURRET_FLYWHEEL_KI,
-                Constants.TURRET_FLYWHEEL_KD,
-                Constants.TURRET_FLYWHEEL_KF
-        );
+        flywheel.setVelocityPIDFCoefficients(12.5, 1.0, 0.0, 14.5);
     }
 
     /** Reports the selected alliance's upright Hive cell alongside the current Pinpoint pose. */
@@ -64,7 +59,7 @@ public class turret {
             telemetry.addData("Pinpoint (in, deg)", "%.1f, %.1f, %.1f",
                     pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         }
-        boolean blue = Constants.colorLeft.equals(Constants.selectedTeam);
+        boolean blue = Constants.isBlue();
         if (!blue && !Constants.colorRight.equals(Constants.selectedTeam)) {
             telemetry.addData("Upright goal", "Unknown - select alliance during INIT");
             return;
@@ -135,12 +130,16 @@ public class turret {
      * Points the turret at the HIVE from odometry: bearing = atan2(dy, dx) in the start-relative frame, minus the robot heading, converted to a servo position.
      */
     public void aimAtGoal(Pose pose, Telemetry telemetry) {
-        double goalX = Constants.GOAL_FORWARD_IN;
-        double goalY = Constants.goalLeftIn();
+        // Start facing the Hive on the blue line. The red Hive is 25.5 inches to the right.
+        double goalX = 48.0; // Inches forward from the start
+        double goalY = Constants.isBlue() ? 0.0 : -25.5;
         double fieldBearing = Math.atan2(goalY - pose.y(), goalX - pose.x());
         double relative = Math.toDegrees(AngleUnit.normalizeRadians(fieldBearing - pose.heading()));
-        double target = Constants.TURRET_CENTER + Constants.TURRET_SIGN * relative / Constants.TURRET_DEG_PER_UNIT;
-        double clipped = Math.max(Constants.TURRET_MIN, Math.min(Constants.TURRET_MAX, target));
+        // The 5-turn servo spans 1800 degrees before the 2.75:1 gearing.
+        double turretDegreesPerServoUnit = 1800.0 / 2.75;
+        // 0.5 points straight ahead. Increasing servo position turns right.
+        double target = 0.5 - relative / turretDegreesPerServoUnit;
+        double clipped = Math.max(0.386, Math.min(0.624, target)); // Measured servo limits
         turretServo.setPosition(clipped);
         String limitStatus = "";
         if (clipped != target) {

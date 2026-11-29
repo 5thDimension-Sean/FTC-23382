@@ -5,8 +5,6 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
 
-import org.firstinspires.ftc.teamcode.pedro.Constants;
-
 @TeleOp(name = "zero 5-Turn Servo", group = "Calibration")
 public class servoZero extends LinearOpMode {
 
@@ -15,8 +13,8 @@ public class servoZero extends LinearOpMode {
 
     @Override
     public void runOpMode() {
-        loaderLeft = hardwareMap.get(ServoImplEx.class, Constants.LOADER_LEFT_SERVO_NAME);
-        loaderRight = hardwareMap.get(ServoImplEx.class, Constants.LOADER_RIGHT_SERVO_NAME);
+        loaderLeft = hardwareMap.get(ServoImplEx.class, "loaderLeft");
+        loaderRight = hardwareMap.get(ServoImplEx.class, "loaderRight");
         loaderLeft.setPwmRange(new PwmControl.PwmRange(500, 2500));
         loaderRight.setPwmRange(new PwmControl.PwmRange(500, 2500));
         telemetry.addLine("Press PLAY to move servo to exact 0.5 center (2.5 turns).");

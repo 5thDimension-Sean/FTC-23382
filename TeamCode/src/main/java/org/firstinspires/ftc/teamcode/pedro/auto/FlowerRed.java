@@ -13,7 +13,7 @@ import com.pedropathing.ivy.Scheduler;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
-@Autonomous(name = "Flower_R", group = "Auto", preselectTeleOp = Constants.DRIVER_TELEOP_NAME)
+@Autonomous(name = "Flower_R", group = "Auto", preselectTeleOp = "23382 Teleop")
 public class FlowerRed extends OpMode {
     private Follower follower;
     private Command routine;

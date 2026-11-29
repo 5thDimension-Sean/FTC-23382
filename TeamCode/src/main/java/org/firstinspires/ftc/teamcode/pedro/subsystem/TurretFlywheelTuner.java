@@ -6,20 +6,10 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
-import org.firstinspires.ftc.teamcode.pedro.Constants;
-
 @TeleOp(name = "Turret Flywheel PIDF Tuner", group = "Calibration")
 public class TurretFlywheelTuner extends OpMode {
-    private static final double MAX_TEST_TICKS_PER_SECOND =
-            Constants.TURRET_FLYWHEEL_MAX_TEST_RPM * Constants.TURRET_FLYWHEEL_TICKS_PER_REVOLUTION / 60.0;
-
     private final String[] gainNames = {"P", "I", "D", "F"};
-    private final double[] gains = {
-            Constants.TURRET_FLYWHEEL_KP,
-            Constants.TURRET_FLYWHEEL_KI,
-            Constants.TURRET_FLYWHEEL_KD,
-            Constants.TURRET_FLYWHEEL_KF
-    };
+    private final double[] gains = {12.5, 1.0, 0.0, 14.5};
     private DcMotorEx flywheel;
     private DcMotor.RunMode previousMode;
     private PIDFCoefficients previousGains;
@@ -31,13 +21,13 @@ public class TurretFlywheelTuner extends OpMode {
 
     @Override
     public void init() {
-        flywheel = hardwareMap.get(DcMotorEx.class, Constants.TURRET_FLYWHEEL_MOTOR_NAME);
+        flywheel = hardwareMap.get(DcMotorEx.class, "turret");
         previousMode = flywheel.getMode();
         previousGains = flywheel.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
         flywheel.setPower(0);
         flywheel.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         applyGains();
-        telemetry.addData("Flywheel motor", Constants.TURRET_FLYWHEEL_MOTOR_NAME);
+        telemetry.addData("Flywheel motor", "turret");
         telemetry.update();
     }
 
@@ -69,7 +59,7 @@ public class TurretFlywheelTuner extends OpMode {
 
         double target = 0;
         if (gamepad1.right_bumper) {
-            target = MAX_TEST_TICKS_PER_SECOND * gamepad1.right_trigger;
+            target = 1700.0 * gamepad1.right_trigger;
         }
         if (target > 0) {
             flywheel.setVelocity(target);

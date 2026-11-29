@@ -5,8 +5,6 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
-import org.firstinspires.ftc.teamcode.pedro.Constants;
-
 public class intake {
     private DcMotor intakeLeft;
     private DcMotor intakeRight;
@@ -19,11 +17,11 @@ public class intake {
     private static final double RAMP_RATE = 6.5;
 
     public void init(HardwareMap hardwareMap){
-        intakeLeft = hardwareMap.get(DcMotor.class, Constants.INTAKE_LEFT_MOTOR_NAME);
-        intakeRight = hardwareMap.get(DcMotor.class, Constants.INTAKE_RIGHT_MOTOR_NAME);
+        intakeLeft = hardwareMap.get(DcMotor.class, "intakeLeft");
+        intakeRight = hardwareMap.get(DcMotor.class, "intakeRight");
         intakeLeft.setDirection(DcMotor.Direction.REVERSE);
-        kickerLeft = hardwareMap.get(CRServo.class, Constants.INTAKE_KICKERLEFT_SERVO_NAME);
-        kickerRight = hardwareMap.get(CRServo.class, Constants.INTAKE_KICKERRIGHT_SERVO_NAME);
+        kickerLeft = hardwareMap.get(CRServo.class, "kickerLeft");
+        kickerRight = hardwareMap.get(CRServo.class, "kickerRight");
         kickerLeft.setDirection(CRServo.Direction.REVERSE);
     }
 
