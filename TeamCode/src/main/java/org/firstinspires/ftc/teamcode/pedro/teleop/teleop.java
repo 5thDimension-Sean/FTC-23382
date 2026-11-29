@@ -23,6 +23,7 @@ public class teleop extends OpMode {
     private int loaderPresses;
     private int intakePresses;
     private int flywheelPresses;
+    private long nectarMissingSinceNanos = -1;
 
     @Override
     public void init() {
@@ -112,12 +113,21 @@ public class teleop extends OpMode {
         } else if (gamepad2.x) {
             turret.moveTurretManual(0);
         }
-        // Color sort: NECTAR (red/blue) seen by either sensor closes the linkage, otherwise it opens.
+        // Keep the linkage open while nectar is detected; close only after 0.5 s with no detection.
         // Gamepad 2 Y / A still override while held.
         if (nectar.nectarPresent(telemetry)) {
-            turret.moveLink("close");
-        } else {
+            nectarMissingSinceNanos = -1;
             turret.moveLink("open");
+        } else {
+            long now = System.nanoTime();
+            if (nectarMissingSinceNanos < 0) {
+                nectarMissingSinceNanos = now;
+            }
+            if (now - nectarMissingSinceNanos >= 500_000_000L) {
+                turret.moveLink("close");
+            } else {
+                turret.moveLink("open");
+            }
         }
         if (gamepad2.y) {
             turret.moveLink("open");
