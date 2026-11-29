@@ -117,16 +117,16 @@ public class teleop extends OpMode {
         // Gamepad 2 Y / A still override while held.
         if (nectar.nectarPresent(telemetry)) {
             nectarMissingSinceNanos = -1;
-            turret.moveLink("open");
+            turret.moveLink("close");
         } else {
             long now = System.nanoTime();
             if (nectarMissingSinceNanos < 0) {
                 nectarMissingSinceNanos = now;
             }
             if (now - nectarMissingSinceNanos >= 500_000_000L) {
-                turret.moveLink("close");
-            } else {
                 turret.moveLink("open");
+            } else {
+                turret.moveLink("close");
             }
         }
         if (gamepad2.y) {
