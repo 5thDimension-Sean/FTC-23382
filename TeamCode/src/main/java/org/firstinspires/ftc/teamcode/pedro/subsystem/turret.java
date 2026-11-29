@@ -162,6 +162,11 @@ public class turret {
         flywheel.setVelocity(ticksPerSecond);
     }
 
+    /** Returns the encoder-measured flywheel velocity in ticks per second. */
+    public double getFlywheelVelocity() {
+        return flywheel.getVelocity();
+    }
+
     /**
      * Moves the linkage servo to a predefined position.
      *

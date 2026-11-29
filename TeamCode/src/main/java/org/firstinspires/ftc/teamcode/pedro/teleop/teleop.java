@@ -105,8 +105,11 @@ public class teleop extends OpMode {
         }
 
         boolean nectarDetected = nectar.nectarPresent(telemetry);
-        double flywheelTarget = 1700.0 + (nectarDetected ? 100.0 : 0.0);
-        turret.setFlywheelVelocity(flywheelRunning ? flywheelTarget : 0);
+        double flywheelTarget = 0;
+        if (flywheelRunning) {
+            flywheelTarget = nectarDetected ? 1800.0 : 1700.0;
+        }
+        turret.setFlywheelVelocity(flywheelTarget);
         follower.update();
         turret.trackHive(follower.pose(), telemetry);
 
@@ -154,6 +157,8 @@ public class teleop extends OpMode {
         telemetry.addData("Intake running", intakeRunning);
         telemetry.addData("Outtake running", outtakeRunning);
         telemetry.addData("Turret flywheel on", flywheelRunning);
+        telemetry.addData("Flywheel target (ticks/s)", "%.1f", flywheelTarget);
+        telemetry.addData("Flywheel actual (ticks/s)", "%.1f", turret.getFlywheelVelocity());
         telemetry.update();
     }
 
