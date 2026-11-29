@@ -26,6 +26,8 @@ public class turret {
     Limelight3A limelight;
     private final LimelightFrames visionFrames = new LimelightFrames();
     private double lastHiveFrame = Double.NaN;
+    private double lastAutoAimFrame = Double.NaN;
+    private long lastAutoAimStepNanos;
     private boolean lastBlue;
     private String hiveStatus;
 
@@ -84,6 +86,20 @@ public class turret {
     }
 
     private static String identifyUprightCell(LLResult result, boolean blue) {
+        int firstId = uprightCellFirstId(result, blue);
+        if (firstId == -2) {
+            return "Unknown - both cells appear upright";
+        }
+        if (firstId < 0) {
+            return "Unknown - no clear upright cell";
+        }
+        if (firstId == 34 || firstId == 38) {
+            return "Backward (audience side)";
+        }
+        return "Forward (scoring-table side)";
+    }
+
+    private static int uprightCellFirstId(LLResult result, boolean blue) {
         // Each alliance has two clusters of four tags. Blue's first cluster faces the audience.
         int firstId = 30;
         int audience = 1;
@@ -120,15 +136,45 @@ public class turret {
         boolean audienceUp = upright[audience] && !inverted[audience];
         boolean scoringUp = upright[scoringTable] && !inverted[scoringTable];
         if (audienceUp && scoringUp) {
-            return "Unknown - both cells appear upright";
+            return -2;
         }
         if (audienceUp) {
-            return "Backward (audience side)";
+            return firstId + 4 * audience;
         }
         if (scoringUp) {
-            return "Forward (scoring-table side)";
+            return firstId + 4 * scoringTable;
         }
-        return "Unknown - no clear upright cell";
+        return -1;
+    }
+
+    /** Aims at the estimated opening of the upright Red Hive cell. */
+    public boolean aimAtRedOpening(double alignedBearing, Telemetry telemetry) {
+        LLResult result = visionFrames.freshResult(limelight);
+        HiveOpeningVision.Opening opening = HiveOpeningVision.find(result, false, telemetry, false);
+        if (opening == null) {
+            return false;
+        }
+        double error = Math.toDegrees(Math.atan2(opening.x, opening.z)) - alignedBearing;
+        double current = turretServo.getPosition();
+        telemetry.addData("Auto aim error (deg)", "%.1f", error);
+        if (!(current >= Constants.TURRET_MIN && current <= Constants.TURRET_MAX)) {
+            telemetry.addData("Auto aim servo", "Outside configured travel: %.3f", current);
+            return false;
+        }
+        if (Math.abs(error) <= 1.0) {
+            return true;
+        }
+        long now = System.nanoTime();
+        if (result.getTimestamp() != lastAutoAimFrame
+                && now - lastAutoAimStepNanos >= 80_000_000L) {
+            double step = -Constants.TURRET_SIGN * error / Constants.TURRET_DEG_PER_UNIT;
+            step = Math.max(-0.005, Math.min(0.005, step));
+            turretServo.setPosition(Math.max(Constants.TURRET_MIN,
+                    Math.min(Constants.TURRET_MAX, current + step)));
+            lastAutoAimFrame = result.getTimestamp();
+            lastAutoAimStepNanos = now;
+        }
+        return false;
     }
 
     /**

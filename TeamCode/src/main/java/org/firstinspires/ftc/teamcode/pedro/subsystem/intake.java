@@ -55,5 +55,13 @@ public class intake {
         intakeRight.setPower(currentPower);
     }
 
+    public void stop() {
+        currentPower = 0;
+        lastUpdateTime = System.nanoTime();
+        intakeLeft.setPower(0);
+        intakeRight.setPower(0);
+        kickerLeft.setPower(0);
+        kickerRight.setPower(0);
+    }
 
 }
