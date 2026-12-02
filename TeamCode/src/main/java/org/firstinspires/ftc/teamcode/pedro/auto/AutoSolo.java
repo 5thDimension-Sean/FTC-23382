@@ -30,6 +30,8 @@ public class AutoSolo extends OpMode {
             DEGREES.of(FIRST_WAYPOINT.x(), FIRST_WAYPOINT.y(), 180);
     private static final double POSITION_TOLERANCE_IN = 0.75;
     private static final double HEADING_TOLERANCE_DEG = 5;
+    private static final double TURN_POSITION_TOLERANCE_IN = 2.5;
+    private static final double TURN_HEADING_TOLERANCE_DEG = 10;
     private static final double READ_RECOVERY_SECONDS = 0.50;
     private static final int RECOVERY_READY_READS = 3;
     private static final double RECOVERY_POSITION_TOLERANCE_IN = 4;
@@ -38,10 +40,12 @@ public class AutoSolo extends OpMode {
     private static final class Segment {
         final String name;
         final Path path;
+        final Pose[] turnTargets;
 
-        Segment(String name, Path path) {
+        Segment(String name, Path path, Pose... turnTargets) {
             this.name = name;
             this.path = path;
+            this.turnTargets = turnTargets;
         }
     }
 
@@ -72,6 +76,7 @@ public class AutoSolo extends OpMode {
     private int consecutiveReadyReads;
     private Segment[] route;
     private int segmentIndex;
+    private int turnTargetIndex;
     private double pathProgress;
     private int pinpointFaultLoopTimeUs;
     private double pinpointFaultAtSeconds = Double.NaN;
@@ -145,7 +150,9 @@ public class AutoSolo extends OpMode {
         Pose firstIntake = DEGREES.of(16.373, 11.3071, 180);
         Pose hiveCheck = DEGREES.of(57.6598, 12.0277, 90);
         Pose secondShoot = DEGREES.of(57.9839, 123.5061, 90);
-        Pose pathFiveEnd = DEGREES.of(58.6019, 114.4175, 90);
+        Pose secondShootHalfTurn = secondShoot.withHeading(Math.toRadians(180));
+        Pose secondShootFacingHive = secondShoot.withHeading(Math.toRadians(270));
+        Pose pathFiveEnd = DEGREES.of(58.6019, 114.4175, 270);
         Pose thirdIntake = DEGREES.of(46.8924, 127.8338, 90);
         Pose thirdShootTurnStart = DEGREES.of(58.2391, 113.2308, 90);
         Pose thirdShoot = DEGREES.of(58.2391, 113.2308, 270);
@@ -156,11 +163,15 @@ public class AutoSolo extends OpMode {
             line("Intake first balls", FIRST_INTAKE_HEADING, firstIntake),
             new Segment("CheckHive", Paths.line(firstIntake, hiveCheck)
                     .linear(firstIntake, hiveCheck, 0.75)),
-            line("Second shoot", hiveCheck, secondShoot),
-            line("Path 5", secondShoot, pathFiveEnd),
+            // Two quarter-turn targets keep the turn direction stable near 180 degrees of error.
+            new Segment("Second shoot", Paths.line(hiveCheck, secondShoot).linear(hiveCheck, secondShoot),
+                    secondShootHalfTurn, secondShootFacingHive),
+            line("Path 5", secondShootFacingHive, pathFiveEnd),
             new Segment("Intake 3", Paths.curve(pathFiveEnd,
                     DEGREES.of(45.3284, 109.549, 0), thirdIntake)
-                    .linear(pathFiveEnd, thirdIntake)),
+                    .heading(Interpolator.piecewise()
+                            .until(0.5, Interpolator.linear(pathFiveEnd, secondShootHalfTurn))
+                            .until(1, Interpolator.linear(secondShootHalfTurn, thirdIntake)))),
             new Segment("Shoot 3", Paths.curve(thirdIntake,
                     DEGREES.of(31.0218, 102.7845, 0), thirdShoot)
                     .heading(Interpolator.piecewise()
@@ -178,6 +189,7 @@ public class AutoSolo extends OpMode {
         Segment segment = route[segmentIndex];
         status = "Path " + (segmentIndex + 1) + "/" + route.length + ": " + segment.name;
         pathProgress = 0;
+        turnTargetIndex = -1;
         follower.follow(segment.path);
     }
 
@@ -224,14 +236,29 @@ public class AutoSolo extends OpMode {
 
         lastReadyPose = pose;
         follower.update();
-        pathProgress = follower.parametricCompletion();
-        if (follower.atParametricEnd()) {
-            segmentIndex++;
-            if (segmentIndex == route.length) {
-                finish("All " + route.length + " paths completed");
-            } else {
-                startSegment();
+        Pose[] turnTargets = route[segmentIndex].turnTargets;
+        if (turnTargetIndex < 0) {
+            pathProgress = follower.parametricCompletion();
+            if (!follower.atParametricEnd()) {
+                return;
             }
+        } else if (!nearPose(pose, turnTargets[turnTargetIndex],
+                TURN_POSITION_TOLERANCE_IN, TURN_HEADING_TOLERANCE_DEG)) {
+            return;
+        }
+
+        turnTargetIndex++;
+        if (turnTargetIndex < turnTargets.length) {
+            pathProgress = 1;
+            follower.hold(turnTargets[turnTargetIndex], true);
+            return;
+        }
+
+        segmentIndex++;
+        if (segmentIndex == route.length) {
+            finish("All " + route.length + " paths completed");
+        } else {
+            startSegment();
         }
     }
 
@@ -296,7 +323,14 @@ public class AutoSolo extends OpMode {
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         if (running) {
             telemetry.addData("Path progress", "%.2f", pathProgress);
-            double targetHeading = route[segmentIndex].path.heading(pathProgress);
+            Segment segment = route[segmentIndex];
+            double targetHeading = segment.path.heading(pathProgress);
+            if (turnTargetIndex >= 0) {
+                Pose turnTarget = segment.turnTargets[turnTargetIndex];
+                targetHeading = turnTarget.heading();
+                telemetry.addData("Turn to hive", "%d/%d, %.1f in from shooting point",
+                        turnTargetIndex + 1, segment.turnTargets.length, pose.distance(turnTarget));
+            }
             telemetry.addData("Path target heading (deg)", "%.1f", Math.toDegrees(targetHeading));
         } else if (Double.isFinite(pinpointFaultAtSeconds)) {
             telemetry.addData("Path progress at fault", "%.1f%%", 100 * pathProgress);
