@@ -109,10 +109,9 @@ public class teleop extends OpMode {
         if (flywheelRunning) {
             flywheelTarget = nectarDetected ? 1800.0 : 1700.0;
         }
-        turret.setFlywheelVelocity(flywheelTarget);
         follower.update();
-        turret.trackHive(follower.pose(), telemetry);
 
+        // Aim immediately after the odometry update, before slower vision/telemetry work.
         boolean manualTurret = gamepad2.b || gamepad2.x;
         if (!outtakeRunning) {
             if (manualTurret) {
@@ -122,6 +121,8 @@ public class teleop extends OpMode {
                 turret.aimAtGoal(fieldToPlayFrame.compose(follower.pose()), telemetry);
             }
         }
+        turret.setFlywheelVelocity(flywheelTarget);
+        turret.trackHive(follower.pose(), telemetry);
 
         // Open the linkage after 0.35 s without nectar unless gamepad 2 commands it.
         long now = System.nanoTime();

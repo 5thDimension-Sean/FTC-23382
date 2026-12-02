@@ -126,20 +126,46 @@ public class turret {
         return "Unknown - no clear upright cell";
     }
 
+    // goBILDA turret mount: 5-turn servo (1800 deg) driving the turret through this gear ratio.
+    // If the turret still under-rotates, RAISE this; if it over-rotates, LOWER it.
+    private static final double TURRET_GEAR_RATIO = 2.88; // 72:25
+    private static final double TURRET_FREEDOM_DEG = 300.0; // total travel, centered on straight ahead
+    private static final double SERVO_DEGREES = 1800.0;
+    private static final double SERVO_HALF_RANGE = TURRET_FREEDOM_DEG / 2.0 * TURRET_GEAR_RATIO / SERVO_DEGREES;
+    private static final double AIM_OFFSET_RIGHT_IN = 2.0; // aim this far right of the Hive center
+    // Seconds of robot-rotation lead to cancel servo/loop lag.
+    private static final double AIM_LEAD_SEC = 0.08;
+    private double lastHeading = Double.NaN;
+    private long lastAimNanos;
+    private double headingRate;
+
     /**
      * Points the turret at the HIVE from odometry: bearing = atan2(dy, dx) in the start-relative frame, minus the robot heading, converted to a servo position.
      */
     public void aimAtGoal(Pose pose, Telemetry telemetry) {
         // Start facing the Hive on the blue line. The red Hive is 25.5 inches to the right.
         double goalX = 48.0; // Inches forward from the start
-        double goalY = Constants.isBlue() ? 0.0 : -25.5;
+        double goalY = (Constants.isBlue() ? 0.0 : -25.5) - AIM_OFFSET_RIGHT_IN;
         double fieldBearing = Math.atan2(goalY - pose.y(), goalX - pose.x());
-        double relative = Math.toDegrees(AngleUnit.normalizeRadians(fieldBearing - pose.heading()));
-        // The 5-turn servo spans 1800 degrees before the 2.75:1 gearing.
-        double turretDegreesPerServoUnit = 1800.0 / 2.75;
+        double heading = pose.heading();
+
+        // Estimate heading rate so the servo is commanded slightly ahead of the robot's rotation.
+        long now = System.nanoTime();
+        if (!Double.isNaN(lastHeading)) {
+            double dt = (now - lastAimNanos) / 1e9;
+            if (dt > 0.001) {
+                headingRate = AngleUnit.normalizeRadians(heading - lastHeading) / dt;
+            }
+        }
+        lastHeading = heading;
+        lastAimNanos = now;
+
+        double relative = Math.toDegrees(AngleUnit.normalizeRadians(
+                fieldBearing - (heading + headingRate * AIM_LEAD_SEC)));
+        double turretDegreesPerServoUnit = SERVO_DEGREES / TURRET_GEAR_RATIO;
         // 0.5 points straight ahead. Increasing servo position turns right.
         double target = 0.5 - relative / turretDegreesPerServoUnit;
-        double clipped = Math.max(0.386, Math.min(0.624, target)); // Measured servo limits
+        double clipped = Math.max(0.5 - SERVO_HALF_RANGE, Math.min(0.5 + SERVO_HALF_RANGE, target));
         turretServo.setPosition(clipped);
         String limitStatus = "";
         if (clipped != target) {
