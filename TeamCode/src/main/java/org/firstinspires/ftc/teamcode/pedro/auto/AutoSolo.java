@@ -21,10 +21,11 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 @Autonomous(name = "Auto Solo", group = "Auto")
 public class AutoSolo extends OpMode {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
-    // RedAutoSolo.pp.json from Pedro Pathing Visualizer.
+    // RedAutoSolo Visualizer start, with wall-side waypoints moved inward.
+    private static final double WALL_SIDE_LANE_Y = 18.0;
     private static final Pose START = DEGREES.of(57.361, 8.253, 90);
-    private static final Pose FIRST_WAYPOINT = DEGREES.of(57.3015, 11.0, 90);
-    private static final double MAX_WHEEL_POWER = 0.50;
+    private static final Pose FIRST_WAYPOINT = DEGREES.of(57.3015, WALL_SIDE_LANE_Y, 90);
+    private static final double MAX_WHEEL_POWER = 0.20;
     private static final double PATH_TIMEOUT_SECONDS = 12.0;
     private static final double POSITION_TOLERANCE_IN = 0.75;
     private static final double HEADING_TOLERANCE_DEG = 5;
@@ -103,27 +104,26 @@ public class AutoSolo extends OpMode {
     }
 
     private Segment[] buildRoute() {
-        Pose firstIntakeStart = DEGREES.of(57.3015, 11.0, 180);
-        Pose firstIntake = DEGREES.of(14.1257, 10.7046, 180);
-        Pose hiveCheck = DEGREES.of(57.6598, 12.0277, 90);
+        Pose firstIntake = DEGREES.of(18.0, WALL_SIDE_LANE_Y, 180);
+        Pose hiveCheck = DEGREES.of(57.6598, WALL_SIDE_LANE_Y, 90);
         Pose secondShoot = DEGREES.of(57.1713, 117.3318, 270);
-        Pose thirdIntakeStart = DEGREES.of(57.1713, 117.3318, 90);
-        Pose thirdIntake = DEGREES.of(46.8924, 127.8338, 90);
+        Pose secondShootTurnStart = DEGREES.of(57.1713, 117.3318, 90);
+        Pose thirdIntake = DEGREES.of(46.8924, 126.0, 90);
         Pose thirdShootTurnStart = DEGREES.of(47.1236, 111.1948, 90);
         Pose thirdShoot = DEGREES.of(47.1236, 111.1948, 270);
-        Pose park = DEGREES.of(7.2593, 111.2394, 0);
+        Pose park = DEGREES.of(18.0, 111.2394, 0);
 
         return new Segment[] {
             line("First shoot", START, FIRST_WAYPOINT),
-            line("Intake first balls", firstIntakeStart, firstIntake),
+            line("Intake first balls", FIRST_WAYPOINT, firstIntake),
             line("CheckHive", firstIntake, hiveCheck),
             new Segment("Second shoot", Paths.line(hiveCheck, secondShoot)
                     .heading(Interpolator.piecewise()
-                            .until(0.8896, Interpolator.linear(thirdIntakeStart, thirdIntakeStart))
-                            .until(1, Interpolator.linear(thirdIntakeStart, secondShoot))), secondShoot),
-            new Segment("Intake 3", Paths.curve(thirdIntakeStart,
+                            .until(0.8896, Interpolator.linear(secondShootTurnStart, secondShootTurnStart))
+                            .until(1, Interpolator.linear(secondShootTurnStart, secondShoot))), secondShoot),
+            new Segment("Intake 3", Paths.curve(secondShoot,
                     DEGREES.of(45.3284, 109.549, 0), thirdIntake)
-                    .linear(thirdIntakeStart, thirdIntake), thirdIntake),
+                    .linear(secondShoot, thirdIntake), thirdIntake),
             new Segment("Shoot 3", Paths.line(thirdIntake, thirdShoot)
                     .heading(Interpolator.piecewise()
                             .until(0.8566, Interpolator.linear(thirdShootTurnStart, thirdShootTurnStart))
@@ -149,12 +149,14 @@ public class AutoSolo extends OpMode {
             if (pathTime.seconds() >= PATH_TIMEOUT_SECONDS) {
                 finish("Timed out on " + status);
             } else if (!pinpointReady()) {
-                finish("Stopped: Pinpoint lost readiness");
+                finish("Pinpoint " + pinpoint.getDeviceStatus() + " on " + status);
             } else {
                 follower.update();
                 Pose pose = follower.pose();
-                if (!pinpointReady() || !finitePose(pose)) {
-                    finish("Stopped: invalid Pinpoint feedback");
+                if (!pinpointReady()) {
+                    finish("Pinpoint " + pinpoint.getDeviceStatus() + " on " + status);
+                } else if (!finitePose(pose)) {
+                    finish("Non-finite Pinpoint pose on " + status);
                 } else if (nearPose(pose, route[segmentIndex].endpoint)) {
                     segmentIndex++;
                     if (segmentIndex == route.length) {
