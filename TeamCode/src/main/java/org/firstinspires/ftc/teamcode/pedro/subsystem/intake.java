@@ -12,6 +12,12 @@ public class intake {
     private long lastUpdateTime = System.nanoTime();
     private CRServo kickerLeft;
     private CRServo kickerRight;
+    private boolean kickersEnabled = false;
+
+    /** Forward kicker power is only applied while enabled; reverse (outtake) always runs. */
+    public void setKickersEnabled(boolean enabled) {
+        kickersEnabled = enabled;
+    }
 
     // Maximum power change per second
     private static final double RAMP_RATE = 6.5;
@@ -52,8 +58,9 @@ public class intake {
         } else {
             currentPower += Math.copySign(maxChange, difference);
         }
-        kickerLeft.setPower(targetPower);
-        kickerRight.setPower(targetPower);
+        double kickerPower = (kickersEnabled || targetPower < 0) ? targetPower : 0;
+        kickerLeft.setPower(kickerPower);
+        kickerRight.setPower(kickerPower);
         intakeLeft.setPower(currentPower);
         intakeRight.setPower(currentPower);
     }

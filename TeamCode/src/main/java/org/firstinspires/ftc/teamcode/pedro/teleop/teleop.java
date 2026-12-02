@@ -97,6 +97,8 @@ public class teleop extends OpMode {
         }
         boolean intakeRunning = intakePresses % 2 != 0;
         boolean flywheelRunning = flywheelPresses % 2 != 0;
+        // Kickers only feed forward while the flywheel is running.
+        intake.setKickersEnabled(flywheelRunning);
         if (outtakeRunning) {
             intake.setPowerGradual(-1);
         } else if (intakeRunning) {
@@ -147,8 +149,7 @@ public class teleop extends OpMode {
         } else if (gamepad2.a) {
             turret.moveLink("close");
         } else {
-            // The linkage only moves while the flywheel is running.
-            boolean openLink = flywheelRunning && nectarMissingSinceNanos >= 0 && now - nectarMissingSinceNanos >= 350_000_000L;
+            boolean openLink = nectarMissingSinceNanos >= 0 && now - nectarMissingSinceNanos >= 350_000_000L;
             turret.moveLink(openLink ? "open" : "close");
         }
 
