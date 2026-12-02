@@ -26,7 +26,6 @@ public class AutoSolo extends OpMode {
     private static final Pose START = DEGREES.of(57.064, 8.5174, 90);
     private static final Pose FIRST_WAYPOINT = DEGREES.of(57.3015, 11.0, 90);
     private static final double MAX_WHEEL_POWER = 1.0;
-    private static final double PATH_TIMEOUT_SECONDS = 12.0;
     private static final Pose FIRST_INTAKE_HEADING =
             DEGREES.of(FIRST_WAYPOINT.x(), FIRST_WAYPOINT.y(), 180);
     private static final double POSITION_TOLERANCE_IN = 0.75;
@@ -62,7 +61,6 @@ public class AutoSolo extends OpMode {
         }
     }
 
-    private final ElapsedTime pathTime = new ElapsedTime();
     private final ElapsedTime recoveryTime = new ElapsedTime();
     private GoBildaPinpointDriver pinpoint;
     private SampledPinpointLocalizer localizer;
@@ -142,25 +140,25 @@ public class AutoSolo extends OpMode {
     private Segment[] buildRoute() {
         Pose firstIntake = DEGREES.of(16.373, 11.3071, 180);
         Pose hiveCheck = DEGREES.of(57.6598, 12.0277, 90);
-        Pose secondShoot = DEGREES.of(57.1713, 117.3318, 270);
-        Pose secondShootTurnStart = DEGREES.of(57.1713, 117.3318, 90);
+        Pose secondShoot = DEGREES.of(57.9839, 123.5061, 90);
+        Pose pathFiveEnd = DEGREES.of(58.6019, 114.4175, 270);
+        Pose thirdIntakeStart = DEGREES.of(pathFiveEnd.x(), pathFiveEnd.y(), 90);
         Pose thirdIntake = DEGREES.of(46.8924, 127.8338, 90);
-        Pose thirdShootTurnStart = DEGREES.of(47.1236, 111.1948, 90);
-        Pose thirdShoot = DEGREES.of(47.1236, 111.1948, 270);
-        Pose park = DEGREES.of(7.2593, 111.2394, 0);
+        Pose thirdShootTurnStart = DEGREES.of(58.2391, 113.2308, 90);
+        Pose thirdShoot = DEGREES.of(58.2391, 113.2308, 270);
+        Pose park = DEGREES.of(8.5392, 111.1749, 0);
 
         return new Segment[] {
             line("First shoot", START, FIRST_WAYPOINT),
             line("Intake first balls", FIRST_INTAKE_HEADING, firstIntake),
             line("CheckHive", firstIntake, hiveCheck),
-            new Segment("Second shoot", Paths.line(hiveCheck, secondShoot)
-                    .heading(Interpolator.piecewise()
-                            .until(0.8896, Interpolator.linear(secondShootTurnStart, secondShootTurnStart))
-                            .until(1, Interpolator.linear(secondShootTurnStart, secondShoot)))),
-            new Segment("Intake 3", Paths.curve(secondShootTurnStart,
+            line("Second shoot", hiveCheck, secondShoot),
+            line("Path 5", secondShoot, pathFiveEnd),
+            new Segment("Intake 3", Paths.curve(thirdIntakeStart,
                     DEGREES.of(45.3284, 109.549, 0), thirdIntake)
-                    .linear(secondShootTurnStart, thirdIntake)),
-            new Segment("Shoot 3", Paths.line(thirdIntake, thirdShoot)
+                    .linear(thirdIntakeStart, thirdIntake)),
+            new Segment("Shoot 3", Paths.curve(thirdIntake,
+                    DEGREES.of(31.0218, 102.7845, 0), thirdShoot)
                     .heading(Interpolator.piecewise()
                             .until(0.8566, Interpolator.linear(thirdShootTurnStart, thirdShootTurnStart))
                             .until(1, Interpolator.linear(thirdShootTurnStart, thirdShoot)))),
@@ -176,7 +174,6 @@ public class AutoSolo extends OpMode {
         Segment segment = route[segmentIndex];
         status = "Path " + (segmentIndex + 1) + "/" + route.length + ": " + segment.name;
         follower.follow(segment.path);
-        pathTime.reset();
     }
 
     @Override
@@ -190,11 +187,6 @@ public class AutoSolo extends OpMode {
     }
 
     private void updatePath() {
-        if (pathTime.seconds() >= PATH_TIMEOUT_SECONDS) {
-            finish("Timed out on " + status);
-            return;
-        }
-
         localizer.sample();
         GoBildaPinpointDriver.DeviceStatus deviceStatus = pinpoint.getDeviceStatus();
         if (deviceStatus == GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ
@@ -225,7 +217,7 @@ public class AutoSolo extends OpMode {
         if (follower.atParametricEnd()) {
             segmentIndex++;
             if (segmentIndex == route.length) {
-                finish("All seven paths completed");
+                finish("All " + route.length + " paths completed");
             } else {
                 startSegment();
             }
