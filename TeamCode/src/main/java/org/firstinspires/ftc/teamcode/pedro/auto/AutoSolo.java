@@ -30,7 +30,7 @@ public class AutoSolo extends OpMode {
             DEGREES.of(FIRST_WAYPOINT.x(), FIRST_WAYPOINT.y(), 180);
     private static final double POSITION_TOLERANCE_IN = 0.75;
     private static final double HEADING_TOLERANCE_DEG = 5;
-    private static final double READ_RECOVERY_SECONDS = 0.25;
+    private static final double READ_RECOVERY_SECONDS = 0.50;
     private static final int RECOVERY_READY_READS = 3;
     private static final double RECOVERY_POSITION_TOLERANCE_IN = 4;
     private static final double RECOVERY_HEADING_TOLERANCE_DEG = 20;
@@ -67,11 +67,15 @@ public class AutoSolo extends OpMode {
     private Mecanum drivetrain;
     private Follower follower;
     private Pose lastReadyPose;
-    private boolean recoveringRead;
-    private boolean recoveredRead;
+    private GoBildaPinpointDriver.DeviceStatus recoveryStartStatus;
+    private int recoveredReadCount;
     private int consecutiveReadyReads;
     private Segment[] route;
     private int segmentIndex;
+    private double pathProgress;
+    private int pinpointFaultLoopTimeUs;
+    private double pinpointFaultAtSeconds = Double.NaN;
+    private double pinpointReadyAfterSeconds = Double.NaN;
     private boolean startPoseInitialized;
     private boolean running;
     private String status = "Waiting for PLAY";
@@ -173,6 +177,7 @@ public class AutoSolo extends OpMode {
     private void startSegment() {
         Segment segment = route[segmentIndex];
         status = "Path " + (segmentIndex + 1) + "/" + route.length + ": " + segment.name;
+        pathProgress = 0;
         follower.follow(segment.path);
     }
 
@@ -182,6 +187,10 @@ public class AutoSolo extends OpMode {
             updatePath();
         } else {
             localizer.sample();
+            if (Double.isFinite(pinpointFaultAtSeconds)
+                    && Double.isNaN(pinpointReadyAfterSeconds) && pinpointReady()) {
+                pinpointReadyAfterSeconds = getRuntime() - pinpointFaultAtSeconds;
+            }
         }
         showTelemetry();
     }
@@ -189,31 +198,33 @@ public class AutoSolo extends OpMode {
     private void updatePath() {
         localizer.sample();
         GoBildaPinpointDriver.DeviceStatus deviceStatus = pinpoint.getDeviceStatus();
-        if (deviceStatus == GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ
-                && !recoveringRead && !recoveredRead) {
-            drivetrain.stop(true);
-            recoveringRead = true;
-            recoveryTime.reset();
-        }
-
         boolean ready = deviceStatus == GoBildaPinpointDriver.DeviceStatus.READY;
-        if (!ready && !(recoveringRead
-                && deviceStatus == GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ)) {
-            finish("Pinpoint " + deviceStatus + " on " + status);
-            return;
+        if (!ready) {
+            if (deviceStatus != GoBildaPinpointDriver.DeviceStatus.NOT_READY
+                    && deviceStatus != GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ) {
+                finishPinpointFault("Pinpoint " + deviceStatus);
+                return;
+            }
+            if (recoveryStartStatus == null) {
+                drivetrain.stop(true);
+                recoveryStartStatus = deviceStatus;
+                consecutiveReadyReads = 0;
+                recoveryTime.reset();
+            }
         }
 
         Pose pose = follower.pose();
         if (ready && !finitePose(pose)) {
-            finish("Non-finite Pinpoint pose on " + status);
+            finishPinpointFault("Non-finite Pinpoint pose");
             return;
         }
-        if (recoveringRead && !recoverRead(ready, pose)) {
+        if (recoveryStartStatus != null && !recoverRead(ready, pose)) {
             return;
         }
 
         lastReadyPose = pose;
         follower.update();
+        pathProgress = follower.parametricCompletion();
         if (follower.atParametricEnd()) {
             segmentIndex++;
             if (segmentIndex == route.length) {
@@ -226,7 +237,7 @@ public class AutoSolo extends OpMode {
 
     private boolean recoverRead(boolean ready, Pose pose) {
         if (recoveryTime.seconds() >= READ_RECOVERY_SECONDS) {
-            finish("Pinpoint did not recover from FAULT_BAD_READ on " + status);
+            finishPinpointFault("Pinpoint did not recover from " + recoveryStartStatus);
             return false;
         }
 
@@ -236,12 +247,12 @@ public class AutoSolo extends OpMode {
         }
         if (!nearPose(pose, lastReadyPose, RECOVERY_POSITION_TOLERANCE_IN,
                 RECOVERY_HEADING_TOLERANCE_DEG)) {
-            finish("Pinpoint pose jumped after FAULT_BAD_READ on " + status);
+            finishPinpointFault("Pinpoint pose jumped after " + recoveryStartStatus);
             return false;
         }
 
-        recoveringRead = false;
-        recoveredRead = true;
+        recoveryStartStatus = null;
+        recoveredReadCount++;
         return true;
     }
 
@@ -260,6 +271,12 @@ public class AutoSolo extends OpMode {
                 && Math.abs(Math.toDegrees(headingError)) <= headingDeg;
     }
 
+    private void finishPinpointFault(String reason) {
+        pinpointFaultAtSeconds = getRuntime();
+        pinpointFaultLoopTimeUs = pinpoint.getLoopTime();
+        finish(reason + " on " + status);
+    }
+
     private void finish(String message) {
         stop();
         status = message;
@@ -269,19 +286,26 @@ public class AutoSolo extends OpMode {
         Pose pose = follower.pose();
         telemetry.addData("Auto Solo", status);
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
-        if (recoveringRead) {
-            telemetry.addData("Pinpoint recovery", "%d/%d ready readings",
-                    consecutiveReadyReads, RECOVERY_READY_READS);
-        } else if (recoveredRead) {
-            telemetry.addData("Pinpoint recovery", "Recovered one bad read");
+        if (recoveryStartStatus != null) {
+            telemetry.addData("Pinpoint recovery", "%s, %d/%d ready readings",
+                    recoveryStartStatus, consecutiveReadyReads, RECOVERY_READY_READS);
+        } else if (recoveredReadCount > 0) {
+            telemetry.addData("Pinpoint recovery", "Resumed %d time(s)", recoveredReadCount);
         }
         telemetry.addData("Pose (in, deg)", "%.2f, %.2f, %.1f",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         if (running) {
-            double progress = follower.parametricCompletion();
-            telemetry.addData("Path progress", "%.2f", progress);
-            double targetHeading = route[segmentIndex].path.heading(progress);
+            telemetry.addData("Path progress", "%.2f", pathProgress);
+            double targetHeading = route[segmentIndex].path.heading(pathProgress);
             telemetry.addData("Path target heading (deg)", "%.1f", Math.toDegrees(targetHeading));
+        } else if (Double.isFinite(pinpointFaultAtSeconds)) {
+            telemetry.addData("Path progress at fault", "%.1f%%", 100 * pathProgress);
+            telemetry.addData("Last READY pose (in, deg)", "%.2f, %.2f, %.1f",
+                    lastReadyPose.x(), lastReadyPose.y(), Math.toDegrees(lastReadyPose.heading()));
+            telemetry.addData("Pinpoint loop at fault (us)", pinpointFaultLoopTimeUs);
+            if (Double.isFinite(pinpointReadyAfterSeconds)) {
+                telemetry.addData("Pinpoint returned to READY after", "%.2f s", pinpointReadyAfterSeconds);
+            }
         }
         telemetry.update();
     }
@@ -289,7 +313,7 @@ public class AutoSolo extends OpMode {
     @Override
     public void stop() {
         running = false;
-        recoveringRead = false;
+        recoveryStartStatus = null;
         if (follower != null) {
             follower.stop();
         }
