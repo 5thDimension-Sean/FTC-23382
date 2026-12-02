@@ -185,8 +185,22 @@ public class turret {
      * @param ticksPerSecond Signed target velocity. Use 0 to stop the flywheel.
      */
     public void setFlywheelVelocity(double ticksPerSecond) {
-        flywheel.setVelocity(ticksPerSecond);
+        // Ramp the setpoint upward so the PID doesn't overshoot on spin-up; drops apply immediately.
+        long now = System.nanoTime();
+        double dt = Math.min((now - lastFlywheelNanos) / 1e9, 0.1);
+        lastFlywheelNanos = now;
+        if (ticksPerSecond <= rampedTarget) {
+            rampedTarget = ticksPerSecond;
+        } else {
+            rampedTarget = Math.min(ticksPerSecond, rampedTarget + FLYWHEEL_RAMP_TPS2 * dt);
+        }
+        flywheel.setVelocity(rampedTarget);
     }
+
+    // Max upward setpoint change in ticks/s per second. Lower = gentler spin-up, slower to reach speed.
+    private static final double FLYWHEEL_RAMP_TPS2 = 3000.0;
+    private double rampedTarget = 0;
+    private long lastFlywheelNanos = System.nanoTime();
 
     /** Returns the encoder-measured flywheel velocity in ticks per second. */
     public double getFlywheelVelocity() {
