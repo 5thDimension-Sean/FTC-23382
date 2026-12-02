@@ -50,7 +50,7 @@ public class turret {
         flywheel = hardwareMap.get(DcMotorEx.class, "turret");
         flywheel.setPower(0);
         flywheel.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        flywheel.setVelocityPIDFCoefficients(7, 1.0, 2.0, 14.5);
+        flywheel.setVelocityPIDFCoefficients(7, 0.3, 2.0, 12.0);
     }
 
     /** Reports the selected alliance's upright Hive cell alongside the current Pinpoint pose. */

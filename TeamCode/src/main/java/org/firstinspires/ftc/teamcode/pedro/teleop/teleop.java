@@ -24,6 +24,7 @@ public class teleop extends OpMode {
     private int intakePresses;
     private int flywheelPresses;
     private long nectarMissingSinceNanos = -1;
+    private long flywheelStartNanos = -1;
 
     @Override
     public void init() {
@@ -111,6 +112,17 @@ public class teleop extends OpMode {
         }
         follower.update();
 
+        long now = System.nanoTime();
+        if (flywheelRunning) {
+            if (flywheelStartNanos < 0) {
+                flywheelStartNanos = now;
+            }
+        } else {
+            flywheelStartNanos = -1;
+        }
+        // Blocker may open only after the flywheel has had 0.25 s to wind up.
+        boolean flywheelWoundUp = flywheelRunning && now - flywheelStartNanos >= 250_000_000L;
+
         // Aim immediately after the odometry update, before slower vision/telemetry work.
         boolean manualTurret = gamepad2.b || gamepad2.x;
         if (!outtakeRunning) {
@@ -125,7 +137,6 @@ public class teleop extends OpMode {
         turret.trackHive(follower.pose(), telemetry);
 
         // Open the linkage after 0.35 s without nectar unless gamepad 2 commands it.
-        long now = System.nanoTime();
         if (nectarDetected) {
             nectarMissingSinceNanos = -1;
         } else if (nectarMissingSinceNanos < 0) {
@@ -136,7 +147,8 @@ public class teleop extends OpMode {
         } else if (gamepad2.a) {
             turret.moveLink("close");
         } else {
-            boolean openLink = nectarMissingSinceNanos >= 0 && now - nectarMissingSinceNanos >= 350_000_000L;
+            // The linkage only moves while the flywheel is running.
+            boolean openLink = flywheelRunning && nectarMissingSinceNanos >= 0 && now - nectarMissingSinceNanos >= 350_000_000L;
             turret.moveLink(openLink ? "open" : "close");
         }
 
@@ -144,7 +156,9 @@ public class teleop extends OpMode {
             turret.moveBlocker("open");
         } else if (gamepad2.left_bumper) {
             turret.moveBlocker("close");
-        } else if (flywheelRunning || manualTurret) {
+        } else if (flywheelRunning) {
+            turret.moveBlocker(flywheelWoundUp ? "open" : "close");
+        } else if (manualTurret) {
             turret.moveBlocker("open");
         } else if (intakeRunning) {
             turret.moveBlocker("close");
