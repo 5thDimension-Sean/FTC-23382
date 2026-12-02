@@ -141,8 +141,7 @@ public class AutoSolo extends OpMode {
         Pose firstIntake = DEGREES.of(16.373, 11.3071, 180);
         Pose hiveCheck = DEGREES.of(57.6598, 12.0277, 90);
         Pose secondShoot = DEGREES.of(57.9839, 123.5061, 90);
-        Pose pathFiveEnd = DEGREES.of(58.6019, 114.4175, 270);
-        Pose thirdIntakeStart = DEGREES.of(pathFiveEnd.x(), pathFiveEnd.y(), 90);
+        Pose pathFiveEnd = DEGREES.of(58.6019, 114.4175, 90);
         Pose thirdIntake = DEGREES.of(46.8924, 127.8338, 90);
         Pose thirdShootTurnStart = DEGREES.of(58.2391, 113.2308, 90);
         Pose thirdShoot = DEGREES.of(58.2391, 113.2308, 270);
@@ -151,12 +150,13 @@ public class AutoSolo extends OpMode {
         return new Segment[] {
             line("First shoot", START, FIRST_WAYPOINT),
             line("Intake first balls", FIRST_INTAKE_HEADING, firstIntake),
-            line("CheckHive", firstIntake, hiveCheck),
+            new Segment("CheckHive", Paths.line(firstIntake, hiveCheck)
+                    .linear(firstIntake, hiveCheck, 0.75)),
             line("Second shoot", hiveCheck, secondShoot),
             line("Path 5", secondShoot, pathFiveEnd),
-            new Segment("Intake 3", Paths.curve(thirdIntakeStart,
+            new Segment("Intake 3", Paths.curve(pathFiveEnd,
                     DEGREES.of(45.3284, 109.549, 0), thirdIntake)
-                    .linear(thirdIntakeStart, thirdIntake)),
+                    .linear(pathFiveEnd, thirdIntake)),
             new Segment("Shoot 3", Paths.curve(thirdIntake,
                     DEGREES.of(31.0218, 102.7845, 0), thirdShoot)
                     .heading(Interpolator.piecewise()
@@ -278,7 +278,10 @@ public class AutoSolo extends OpMode {
         telemetry.addData("Pose (in, deg)", "%.2f, %.2f, %.1f",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         if (running) {
-            telemetry.addData("Path progress", "%.2f", follower.parametricCompletion());
+            double progress = follower.parametricCompletion();
+            telemetry.addData("Path progress", "%.2f", progress);
+            double targetHeading = route[segmentIndex].path.heading(progress);
+            telemetry.addData("Path target heading (deg)", "%.1f", Math.toDegrees(targetHeading));
         }
         telemetry.update();
     }
