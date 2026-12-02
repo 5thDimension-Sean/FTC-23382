@@ -28,8 +28,6 @@ public class AutoSolo extends OpMode {
     private static final double MAX_WHEEL_POWER = 1.0;
     private static final Pose FIRST_INTAKE_HEADING =
             DEGREES.of(FIRST_WAYPOINT.x(), FIRST_WAYPOINT.y(), 180);
-    private static final double POSITION_TOLERANCE_IN = 0.75;
-    private static final double HEADING_TOLERANCE_DEG = 5;
     private static final double TURN_POSITION_TOLERANCE_IN = 2.5;
     private static final double TURN_HEADING_TOLERANCE_DEG = 10;
     private static final double READ_RECOVERY_SECONDS = 0.50;
@@ -133,13 +131,11 @@ public class AutoSolo extends OpMode {
             status = "Drive disabled: Pinpoint is not ready";
             return;
         }
-        Pose pose = follower.pose();
-        if (!startPoseInitialized
-                || !nearPose(pose, START, POSITION_TOLERANCE_IN, HEADING_TOLERANCE_DEG)) {
-            status = "Drive disabled: Pinpoint pose differs from INIT start pose";
+        if (!startPoseInitialized || !finitePose(follower.pose())) {
+            status = "Drive disabled: No valid INIT pose";
             return;
         }
-        lastReadyPose = pose;
+        lastReadyPose = follower.pose();
         route = buildRoute();
         segmentIndex = 0;
         running = true;
@@ -154,7 +150,7 @@ public class AutoSolo extends OpMode {
         Pose secondShootFacingHive = secondShoot.withHeading(Math.toRadians(270));
         Pose pathFiveEnd = DEGREES.of(58.6019, 114.4175, 270);
         Pose thirdIntake = DEGREES.of(46.8924, 127.8338, 90);
-        Pose thirdShootTurnStart = DEGREES.of(58.2391, 113.2308, 90);
+        Pose thirdShootHalfTurn = thirdIntake.withHeading(Math.toRadians(180));
         Pose thirdShoot = DEGREES.of(58.2391, 113.2308, 270);
         Pose park = DEGREES.of(8.5392, 111.1749, 0);
 
@@ -175,8 +171,8 @@ public class AutoSolo extends OpMode {
             new Segment("Shoot 3", Paths.curve(thirdIntake,
                     DEGREES.of(31.0218, 102.7845, 0), thirdShoot)
                     .heading(Interpolator.piecewise()
-                            .until(0.8566, Interpolator.linear(thirdShootTurnStart, thirdShootTurnStart))
-                            .until(1, Interpolator.linear(thirdShootTurnStart, thirdShoot)))),
+                            .until(0.5, Interpolator.linear(thirdIntake, thirdShootHalfTurn))
+                            .until(1, Interpolator.linear(thirdShootHalfTurn, thirdShoot)))),
             line("Park", thirdShoot, park)
         };
     }
