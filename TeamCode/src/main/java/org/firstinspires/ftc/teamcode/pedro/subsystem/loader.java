@@ -34,7 +34,7 @@ public class loader {
     /**
      * Incrementally adjusts both loader servos by 0.01 per call.
      *
-     * @param direction 0 to decrease position(close), 1 to increase position(open).
+     * @param direction 0 to move toward closed, 1 to move toward open.
      */
     public void positionManual(int direction){
         if(direction == 0){

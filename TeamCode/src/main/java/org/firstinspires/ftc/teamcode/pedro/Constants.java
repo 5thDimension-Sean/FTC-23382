@@ -5,6 +5,7 @@ import com.pedropathing.algorithm.ForesightConfig;
 import com.pedropathing.controllers.Controller;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Matrix;
+import com.pedropathing.math.Pose;
 import com.pedropathing.math.Vector2D;
 import com.pedropathing.revhub.drivetrains.Mecanum;
 import com.pedropathing.revhub.drivetrains.MecanumConfig;
@@ -20,6 +21,7 @@ public class Constants {
     public static final String colorLeft = "BLUE";
     public static final String colorRight = "RED";
     public static String selectedTeam = "UNSELECTED";
+    private static Pose teleOpAimOrigin;
 
     /** Blue side tracks the blue AprilTags (IDs 38-45); red side tracks the red tags (IDs 30-37). */
     public static boolean isBlue() {
@@ -32,11 +34,23 @@ public class Constants {
     public static final double nectarDiameter = 3.6; //length in cm
 
     public static Follower create(HardwareMap h) {
+        teleOpAimOrigin = null;
         return create(h, localizerConfig);
     }
 
     public static Follower createForTeleOp(HardwareMap h) {
+        // Pinpoint continues reporting the field pose established by autonomous.
         return create(h, pinpointConfig(PinpointLocalizer.ResetMode.NONE));
+    }
+
+    public static void setTeleOpAimOrigin(Pose pose) {
+        teleOpAimOrigin = pose;
+    }
+
+    public static Pose consumeTeleOpAimOrigin() {
+        Pose pose = teleOpAimOrigin;
+        teleOpAimOrigin = null;
+        return pose;
     }
 
     private static Follower create(HardwareMap h, PinpointConfig config) {

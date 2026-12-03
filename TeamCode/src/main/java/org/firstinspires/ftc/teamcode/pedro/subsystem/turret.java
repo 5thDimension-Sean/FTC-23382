@@ -19,6 +19,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 public class turret {
+    public static final double RED_HIVE_LATERAL_OFFSET_IN = -25.5;
     private DcMotorEx flywheel;
     public ServoImplEx linkage;
     public ServoImplEx turretServo;
@@ -27,7 +28,20 @@ public class turret {
     private final LimelightFrames visionFrames = new LimelightFrames();
     private double lastHiveFrame = Double.NaN;
     private boolean lastBlue;
-    private String hiveStatus;
+    private HiveSide hiveSide;
+
+    private enum HiveSide {
+        AUDIENCE("Backward (audience side)"),
+        SCORING_TABLE("Forward (scoring-table side)"),
+        AMBIGUOUS("Unknown - both cells appear upright"),
+        UNKNOWN("Unknown - no clear upright cell");
+
+        final String label;
+
+        HiveSide(String label) {
+            this.label = label;
+        }
+    }
 
 
     public void init(HardwareMap hardwareMap){
@@ -53,8 +67,8 @@ public class turret {
         flywheel.setVelocityPIDFCoefficients(7, 0.3, 2.0, 12.0);
     }
 
-    /** Reports the selected alliance's upright Hive cell alongside the current Pinpoint pose. */
-    public void trackHive(Pose pose, Telemetry telemetry) {
+    /** Reports the upright Hive cell and returns true when the audience side is confirmed upright. */
+    public boolean trackHive(Pose pose, Telemetry telemetry) {
         if (pose != null) {
             telemetry.addData("Pinpoint (in, deg)", "%.1f, %.1f, %.1f",
                     pose.x(), pose.y(), Math.toDegrees(pose.heading()));
@@ -62,23 +76,24 @@ public class turret {
         boolean blue = Constants.isBlue();
         if (!blue && !Constants.colorRight.equals(Constants.selectedTeam)) {
             telemetry.addData("Upright goal", "Unknown - select alliance during INIT");
-            return;
+            return false;
         }
         LLResult result = visionFrames.freshResult(limelight);
         if (result == null) {
             lastHiveFrame = Double.NaN;
             telemetry.addData("Upright goal", "Unknown - waiting for fresh AprilTags on pipeline 0");
-            return;
+            return false;
         }
         if (result.getTimestamp() != lastHiveFrame || blue != lastBlue) {
-            hiveStatus = identifyUprightCell(result, blue);
+            hiveSide = identifyUprightCell(result, blue);
             lastHiveFrame = result.getTimestamp();
             lastBlue = blue;
         }
-        telemetry.addData("Upright goal", "%s / %s", Constants.selectedTeam, hiveStatus);
+        telemetry.addData("Upright goal", "%s / %s", Constants.selectedTeam, hiveSide.label);
+        return hiveSide == HiveSide.AUDIENCE;
     }
 
-    private static String identifyUprightCell(LLResult result, boolean blue) {
+    private static HiveSide identifyUprightCell(LLResult result, boolean blue) {
         // Each alliance has two clusters of four tags. Blue's first cluster faces the audience.
         int firstId = 30;
         int audience = 1;
@@ -115,15 +130,15 @@ public class turret {
         boolean audienceUp = upright[audience] && !inverted[audience];
         boolean scoringUp = upright[scoringTable] && !inverted[scoringTable];
         if (audienceUp && scoringUp) {
-            return "Unknown - both cells appear upright";
+            return HiveSide.AMBIGUOUS;
         }
         if (audienceUp) {
-            return "Backward (audience side)";
+            return HiveSide.AUDIENCE;
         }
         if (scoringUp) {
-            return "Forward (scoring-table side)";
+            return HiveSide.SCORING_TABLE;
         }
-        return "Unknown - no clear upright cell";
+        return HiveSide.UNKNOWN;
     }
 
     // goBILDA turret mount: 5-turn servo (1800 deg) driving the turret through this gear ratio.
@@ -132,7 +147,6 @@ public class turret {
     private static final double TURRET_FREEDOM_DEG = 300.0; // total travel, centered on straight ahead
     private static final double SERVO_DEGREES = 1800.0;
     private static final double SERVO_HALF_RANGE = TURRET_FREEDOM_DEG / 2.0 * TURRET_GEAR_RATIO / SERVO_DEGREES;
-    private static final double AIM_OFFSET_RIGHT_IN = 2.0; // aim this far right of the Hive center
     // Seconds of robot-rotation lead to cancel servo/loop lag.
     private static final double AIM_LEAD_SEC = 0.08;
     private double lastHeading = Double.NaN;
@@ -145,7 +159,7 @@ public class turret {
     public void aimAtGoal(Pose pose, Telemetry telemetry) {
         // Start facing the Hive on the blue line. The red Hive is 25.5 inches to the right.
         double goalX = 48.0; // Inches forward from the start
-        double goalY = (Constants.isBlue() ? 0.0 : -25.5) - AIM_OFFSET_RIGHT_IN;
+        double goalY = Constants.isBlue() ? 0.0 : RED_HIVE_LATERAL_OFFSET_IN;
         double fieldBearing = Math.atan2(goalY - pose.y(), goalX - pose.x());
         double heading = pose.heading();
 
@@ -222,7 +236,7 @@ public class turret {
     /**
      * Moves the blocker servo to a predefined position.
      *
-     * @param position "open" (0.47) or "close" (0.17), case-insensitive.
+     * @param position "open" (0.17) or "close" (0.47), case-insensitive.
      */
     public void moveBlocker(String position){
         if(position.equalsIgnoreCase("open")){

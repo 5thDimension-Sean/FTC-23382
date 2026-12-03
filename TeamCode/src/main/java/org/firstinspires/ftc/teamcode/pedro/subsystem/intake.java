@@ -19,6 +19,16 @@ public class intake {
         kickersEnabled = enabled;
     }
 
+    public void stop() {
+        kickersEnabled = false;
+        currentPower = 0;
+        lastUpdateTime = System.nanoTime();
+        intakeLeft.setPower(0);
+        intakeRight.setPower(0);
+        kickerLeft.setPower(0);
+        kickerRight.setPower(0);
+    }
+
     // Maximum power change per second
     private static final double RAMP_RATE = 6.5;
 
@@ -42,7 +52,7 @@ public class intake {
 
     /**
      * Gradually adjusts both intake motors toward the target power.
-     * Must be called repeatedly inside the TeleOp loop.
+     * Must be called repeatedly inside the op mode loop.
      *
      * @param targetPower Desired motor power from -1.0 to 1.0.
      */
@@ -67,7 +77,13 @@ public class intake {
         } else {
             currentPower += Math.copySign(maxChange, difference);
         }
-        double kickerPower = (kickersEnabled || targetPower < 0) ? targetPower : 0;
+        double kickerPower;
+
+        if (kickersEnabled || targetPower < 0) {
+            kickerPower = targetPower;
+        } else {
+            kickerPower = 0;
+        }
         kickerLeft.setPower(kickerPower);
         kickerRight.setPower(kickerPower);
         intakeLeft.setPower(currentPower);
