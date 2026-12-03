@@ -18,6 +18,9 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
 @Autonomous(name = "Auto Solo", group = "Auto")
 public class AutoSolo extends OpMode {
@@ -63,6 +66,11 @@ public class AutoSolo extends OpMode {
         }
     }
 
+    private final intake intake = new intake();
+    private final loader loader = new loader();
+    private final turret turret = new turret();
+    private boolean intakeInitialized;
+    private boolean turretInitialized;
     private final ElapsedTime recoveryTime = new ElapsedTime();
     private GoBildaPinpointDriver pinpoint;
     private SampledPinpointLocalizer localizer;
@@ -86,6 +94,16 @@ public class AutoSolo extends OpMode {
     @Override
     public void init() {
         Constants.selectedTeam = Constants.colorRight;
+        intake.init(hardwareMap);
+        intakeInitialized = true;
+        intake.stop();
+        turret.init(hardwareMap);
+        turretInitialized = true;
+        turret.moveBlocker("close");
+        loader.init(hardwareMap);
+        // Lower both sides slightly from TeleOp's fully raised position.
+        loader.loaderLeft.setPosition(0.95);
+        loader.loaderRight.setPosition(0.05);
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
         drivetrain = new Mecanum(hardwareMap, Constants.drivetrainConfig) {
             @Override
@@ -193,6 +211,9 @@ public class AutoSolo extends OpMode {
     public void loop() {
         if (running) {
             updatePath();
+            if (running && recoveryStartStatus == null) {
+                intake.setPowerGradual(1.0);
+            }
         } else {
             localizer.sample();
             if (Double.isFinite(pinpointFaultAtSeconds)
@@ -215,6 +236,7 @@ public class AutoSolo extends OpMode {
             }
             if (recoveryStartStatus == null) {
                 drivetrain.stop(true);
+                intake.stop();
                 recoveryStartStatus = deviceStatus;
                 consecutiveReadyReads = 0;
                 recoveryTime.reset();
@@ -344,6 +366,12 @@ public class AutoSolo extends OpMode {
     public void stop() {
         running = false;
         recoveryStartStatus = null;
+        if (intakeInitialized) {
+            intake.stop();
+        }
+        if (turretInitialized) {
+            turret.stopTracking();
+        }
         if (follower != null) {
             follower.stop();
         }
