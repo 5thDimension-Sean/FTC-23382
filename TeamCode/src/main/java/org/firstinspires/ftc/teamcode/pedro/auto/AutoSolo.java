@@ -192,7 +192,9 @@ public class AutoSolo extends OpMode {
     }
 
     private Segment[] buildRoute() {
-        Pose firstIntake = DEGREES.of(16.373, 11.3071, 180);
+        // Match redLeft's Garden lane and pickup endpoint.
+        Pose gardenEntry = DEGREES.of(31.5, 6.5, 180);
+        Pose firstIntake = DEGREES.of(10, 6.5, 180);
         Pose hiveCheck = DEGREES.of(57.6598, 12.0277, 90);
         Pose secondShoot = DEGREES.of(57.9839, 123.5061, 90);
         Pose secondShootHalfTurn = secondShoot.withHeading(Math.toRadians(180));
@@ -206,11 +208,15 @@ public class AutoSolo extends OpMode {
         return new Segment[] {
             new Segment("First shoot", Paths.line(START, FIRST_WAYPOINT)
                     .linear(START, FIRST_WAYPOINT), true, 1.0),
-            line("Intake first balls", FIRST_INTAKE_HEADING, firstIntake),
+            new Segment("Intake first balls", Paths.path(
+                    Paths.line(FIRST_INTAKE_HEADING, gardenEntry).constant(gardenEntry),
+                    Paths.line(gardenEntry, firstIntake).constant(firstIntake)), true, 0),
             new Segment("CheckHive", Paths.line(firstIntake, hiveCheck)
                     .linear(firstIntake, hiveCheck, 0.75), true, 2.0),
             // Two quarter-turn targets keep the turn direction stable near 180 degrees of error.
-            new Segment("Second shoot", Paths.line(hiveCheck, secondShoot).linear(hiveCheck, secondShoot),
+            new Segment("Second shoot", Paths.curve(hiveCheck,
+                    DEGREES.of(56.5, 40, 90), DEGREES.of(56.5, 96, 90), secondShoot)
+                    .linear(hiveCheck, secondShoot),
                     false, 1.0, secondShootHalfTurn, secondShootFacingHive),
             line("Path 5", secondShootFacingHive, pathFiveEnd),
             new Segment(FLOWER_PICKUP, Paths.curve(pathFiveEnd,
@@ -252,7 +258,6 @@ public class AutoSolo extends OpMode {
         if (running) {
             updatePath();
             if (running && recoveryStartStatus == null) {
-                intake.setPowerGradual(1.0);
                 Pose fieldPose = follower.pose();
                 turret.aimAtGoal(fieldToAimFrame.compose(fieldPose), telemetry);
                 boolean parking = segmentIndex == route.length - 1;
@@ -264,6 +269,10 @@ public class AutoSolo extends OpMode {
                 if (shotPending) {
                     updateShot(targetConfirmed, flywheelVelocity);
                 }
+                if (running) {
+                    intake.setPowerGradual(1.0);
+                }
+                telemetry.addData("Blocker command", "%.2f", turret.blocker.getPosition());
             }
         } else {
             localizer.sample();
@@ -419,7 +428,8 @@ public class AutoSolo extends OpMode {
             advanceSegment();
             return;
         }
-        if (feedingWindowStarted && ready) {
+        // Match redLeft: wheel speed qualifies the start of the shot window.
+        if (feedingWindowStarted && targetConfirmed) {
             turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
             turret.moveBlocker("open");
             intake.setKickersEnabled(true);
