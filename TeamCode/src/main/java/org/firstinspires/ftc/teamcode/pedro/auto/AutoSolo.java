@@ -95,6 +95,7 @@ public class AutoSolo extends OpMode {
     private boolean loaderDeployed;
     private double wheelPowerLimit = MAX_WHEEL_POWER;
     private boolean shotPending;
+    private String firstShotResult = "Pending";
     private boolean feedingWindowStarted;
     private final Pose fieldToAimFrame = Constants.RED_HIVE_AIM_ORIGIN.invert();
     private boolean intakeInitialized;
@@ -267,7 +268,7 @@ public class AutoSolo extends OpMode {
                 telemetry.addData("Flywheel (actual / target ticks/s)", "%.0f / %.0f",
                         flywheelVelocity, parking ? 0.0 : FLYWHEEL_TARGET_TPS);
                 if (shotPending) {
-                    updateShot(targetConfirmed, flywheelVelocity);
+                    updateShot(segmentIndex == 0 || targetConfirmed, flywheelVelocity);
                 }
                 if (running) {
                     intake.setPowerGradual(1.0);
@@ -422,6 +423,11 @@ public class AutoSolo extends OpMode {
         double deadline = feedingWindowStarted
                 ? route[segmentIndex].shotSeconds : SHOT_READY_SECONDS;
         if (shotTimer.seconds() >= deadline) {
+            if (segmentIndex == 0 && !feedingWindowStarted) {
+                firstShotResult = String.format(java.util.Locale.US,
+                        "Skipped: flywheel %.0f / %.0f minimum",
+                        flywheelVelocity, FLYWHEEL_READY_TPS);
+            }
             telemetry.addData("Shot", feedingWindowStarted ? "Window complete" : "Skipped: readiness timeout");
             closeFeed();
             shotPending = false;
@@ -432,12 +438,16 @@ public class AutoSolo extends OpMode {
         if (feedingWindowStarted && targetConfirmed) {
             turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
             turret.moveBlocker("open");
+            if (segmentIndex == 0) {
+                firstShotResult = "Feed commanded (blocker 0.17)";
+            }
             intake.setKickersEnabled(true);
             telemetry.addData("Shot", "Feeding");
         } else {
             closeFeed();
             telemetry.addData("Shot", "%s; flywheel %.0f / %.0f minimum",
-                    targetConfirmed ? "Hive confirmed upright" : "Expected hive side not confirmed upright",
+                    segmentIndex == 0 ? "First shot spin-up" : targetConfirmed
+                            ? "Hive confirmed upright" : "Expected hive side not confirmed upright",
                     flywheelVelocity, FLYWHEEL_READY_TPS);
         }
     }
@@ -507,6 +517,7 @@ public class AutoSolo extends OpMode {
     private void showTelemetry() {
         Pose pose = follower.pose();
         telemetry.addData("Auto Solo", status);
+        telemetry.addData("First shot result", firstShotResult);
         if (loaderWait != null) {
             telemetry.addData("Flower loader", "%s (%.2f s)", loaderWait, loaderTimer.seconds());
         }
