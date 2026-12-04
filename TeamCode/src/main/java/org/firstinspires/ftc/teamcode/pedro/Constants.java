@@ -21,6 +21,7 @@ public class Constants {
     public static final String colorLeft = "BLUE";
     public static final String colorRight = "RED";
     public static String selectedTeam = "UNSELECTED";
+    public static final Pose RED_HIVE_AIM_ORIGIN = new Pose(31.5, 6.5, Math.PI / 2);
     private static Pose teleOpAimOrigin;
 
     /** Blue side tracks the blue AprilTags (IDs 38-45); red side tracks the red tags (IDs 30-37). */

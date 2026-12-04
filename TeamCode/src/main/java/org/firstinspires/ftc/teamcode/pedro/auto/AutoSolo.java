@@ -20,6 +20,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.nectarSensors;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
 @Autonomous(name = "Auto Solo", group = "Auto")
@@ -38,14 +39,32 @@ public class AutoSolo extends OpMode {
     private static final double RECOVERY_POSITION_TOLERANCE_IN = 4;
     private static final double RECOVERY_HEADING_TOLERANCE_DEG = 20;
 
+    private static final double FLYWHEEL_TARGET_TPS = 1700;
+    private static final double FLYWHEEL_READY_TPS = 1675;
+    private static final double SHOT_READY_SECONDS = 2.5;
+    private static final String FLOWER_PICKUP = "Intake 3";
+    private static final double FLOWER_WHEEL_POWER = 0.30;
+    private static final double LOADER_MOVE_SECONDS = 0.75;
+    private static final double FLOWER_COLLECTION_SECONDS = 2.0;
+
+    private enum LoaderWait { LOWERING, COLLECTING, RAISING }
+
     private static final class Segment {
         final String name;
         final Path path;
+        final boolean settleAtEnd;
+        final double shotSeconds;
         final Pose[] turnTargets;
 
-        Segment(String name, Path path, Pose... turnTargets) {
+        Segment(String name, Path path) {
+            this(name, path, false, 0);
+        }
+
+        Segment(String name, Path path, boolean settleAtEnd, double shotSeconds, Pose... turnTargets) {
             this.name = name;
             this.path = path;
+            this.settleAtEnd = settleAtEnd;
+            this.shotSeconds = shotSeconds;
             this.turnTargets = turnTargets;
         }
     }
@@ -69,6 +88,15 @@ public class AutoSolo extends OpMode {
     private final intake intake = new intake();
     private final loader loader = new loader();
     private final turret turret = new turret();
+    private final nectarSensors nectar = new nectarSensors();
+    private final ElapsedTime shotTimer = new ElapsedTime();
+    private final ElapsedTime loaderTimer = new ElapsedTime();
+    private LoaderWait loaderWait;
+    private boolean loaderDeployed;
+    private double wheelPowerLimit = MAX_WHEEL_POWER;
+    private boolean shotPending;
+    private boolean feedingWindowStarted;
+    private final Pose fieldToAimFrame = Constants.RED_HIVE_AIM_ORIGIN.invert();
     private boolean intakeInitialized;
     private boolean turretInitialized;
     private final ElapsedTime recoveryTime = new ElapsedTime();
@@ -94,16 +122,17 @@ public class AutoSolo extends OpMode {
     @Override
     public void init() {
         Constants.selectedTeam = Constants.colorRight;
+        Constants.setTeleOpAimOrigin(null);
         intake.init(hardwareMap);
         intakeInitialized = true;
         intake.stop();
         turret.init(hardwareMap);
         turretInitialized = true;
         turret.moveBlocker("close");
+        turret.moveLink("close");
+        nectar.init(hardwareMap);
         loader.init(hardwareMap);
-        // Lower both sides slightly from TeleOp's fully raised position.
-        loader.loaderLeft.setPosition(0.95);
-        loader.loaderRight.setPosition(0.05);
+        loader.position("up");
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
         drivetrain = new Mecanum(hardwareMap, Constants.drivetrainConfig) {
             @Override
@@ -116,7 +145,7 @@ public class AutoSolo extends OpMode {
                     stop(true);
                     return;
                 }
-                double scale = Math.min(1.0, MAX_WHEEL_POWER / peak);
+                double scale = Math.min(1.0, wheelPowerLimit / peak);
                 super.drive(new DrivePowers(powers.forward() * scale,
                         powers.strafe() * scale, powers.turn() * scale), manual);
             }
@@ -153,7 +182,9 @@ public class AutoSolo extends OpMode {
             status = "Drive disabled: No valid INIT pose";
             return;
         }
+        setLoaderTravelPosition();
         lastReadyPose = follower.pose();
+        Constants.setTeleOpAimOrigin(Constants.RED_HIVE_AIM_ORIGIN);
         route = buildRoute();
         segmentIndex = 0;
         running = true;
@@ -173,24 +204,25 @@ public class AutoSolo extends OpMode {
         Pose park = DEGREES.of(8.5392, 111.1749, 0);
 
         return new Segment[] {
-            line("First shoot", START, FIRST_WAYPOINT),
+            new Segment("First shoot", Paths.line(START, FIRST_WAYPOINT)
+                    .linear(START, FIRST_WAYPOINT), true, 1.0),
             line("Intake first balls", FIRST_INTAKE_HEADING, firstIntake),
             new Segment("CheckHive", Paths.line(firstIntake, hiveCheck)
-                    .linear(firstIntake, hiveCheck, 0.75)),
+                    .linear(firstIntake, hiveCheck, 0.75), true, 0),
             // Two quarter-turn targets keep the turn direction stable near 180 degrees of error.
             new Segment("Second shoot", Paths.line(hiveCheck, secondShoot).linear(hiveCheck, secondShoot),
-                    secondShootHalfTurn, secondShootFacingHive),
+                    true, 1.0, secondShootHalfTurn, secondShootFacingHive),
             line("Path 5", secondShootFacingHive, pathFiveEnd),
-            new Segment("Intake 3", Paths.curve(pathFiveEnd,
+            new Segment(FLOWER_PICKUP, Paths.curve(pathFiveEnd,
                     DEGREES.of(45.3284, 109.549, 0), thirdIntake)
                     .heading(Interpolator.piecewise()
                             .until(0.5, Interpolator.linear(pathFiveEnd, secondShootHalfTurn))
-                            .until(1, Interpolator.linear(secondShootHalfTurn, thirdIntake)))),
+                            .until(1, Interpolator.linear(secondShootHalfTurn, thirdIntake))), true, 0),
             new Segment("Shoot 3", Paths.curve(thirdIntake,
                     DEGREES.of(31.0218, 102.7845, 0), thirdShoot)
                     .heading(Interpolator.piecewise()
                             .until(0.5, Interpolator.linear(thirdIntake, thirdShootHalfTurn))
-                            .until(1, Interpolator.linear(thirdShootHalfTurn, thirdShoot)))),
+                            .until(1, Interpolator.linear(thirdShootHalfTurn, thirdShoot))), true, 2.0),
             line("Park", thirdShoot, park)
         };
     }
@@ -204,7 +236,15 @@ public class AutoSolo extends OpMode {
         status = "Path " + (segmentIndex + 1) + "/" + route.length + ": " + segment.name;
         pathProgress = 0;
         turnTargetIndex = -1;
-        follower.follow(segment.path);
+        boolean flowerPickup = FLOWER_PICKUP.equals(segment.name);
+        wheelPowerLimit = flowerPickup ? FLOWER_WHEEL_POWER : MAX_WHEEL_POWER;
+        if (flowerPickup) {
+            pauseForLoader(LoaderWait.LOWERING);
+            loader.position("down");
+            loaderDeployed = true;
+        } else {
+            follower.follow(segment.path);
+        }
     }
 
     @Override
@@ -213,6 +253,14 @@ public class AutoSolo extends OpMode {
             updatePath();
             if (running && recoveryStartStatus == null) {
                 intake.setPowerGradual(1.0);
+                Pose fieldPose = follower.pose();
+                turret.aimAtGoal(fieldToAimFrame.compose(fieldPose), telemetry);
+                boolean parking = segmentIndex == route.length - 1;
+                turret.setFlywheelVelocity(parking ? 0 : FLYWHEEL_TARGET_TPS);
+                boolean targetConfirmed = turret.trackHive(fieldPose, telemetry, segmentIndex < 3);
+                if (shotPending) {
+                    updateShot(targetConfirmed);
+                }
             }
         } else {
             localizer.sample();
@@ -237,6 +285,7 @@ public class AutoSolo extends OpMode {
             if (recoveryStartStatus == null) {
                 drivetrain.stop(true);
                 intake.stop();
+                closeFeed();
                 recoveryStartStatus = deviceStatus;
                 consecutiveReadyReads = 0;
                 recoveryTime.reset();
@@ -253,11 +302,26 @@ public class AutoSolo extends OpMode {
         }
 
         lastReadyPose = pose;
+        if (loaderWait != null) {
+            if (loaderWait == LoaderWait.RAISING) {
+                follower.update();
+            }
+            updateLoaderWait();
+            return;
+        }
         follower.update();
-        Pose[] turnTargets = route[segmentIndex].turnTargets;
+        if (shotPending) {
+            return;
+        }
+        Segment segment = route[segmentIndex];
+        Pose[] turnTargets = segment.turnTargets;
         if (turnTargetIndex < 0) {
             pathProgress = follower.parametricCompletion();
             if (!follower.atParametricEnd()) {
+                return;
+            }
+            if (segment.settleAtEnd && (follower.following() || follower.isBusy())) {
+                pathProgress = 1;
                 return;
             }
         } else if (!nearPose(pose, turnTargets[turnTargetIndex],
@@ -272,6 +336,105 @@ public class AutoSolo extends OpMode {
             return;
         }
 
+        if (FLOWER_PICKUP.equals(segment.name)) {
+            pathProgress = 1;
+            pauseForLoader(LoaderWait.COLLECTING);
+            return;
+        }
+        if (segment.shotSeconds > 0) {
+            Pose shotPose = turnTargets.length == 0
+                    ? segment.path.endPose() : turnTargets[turnTargets.length - 1];
+            follower.hold(shotPose, true);
+            pathProgress = 1;
+            turnTargetIndex = -1;
+            if (loaderDeployed) {
+                setLoaderTravelPosition();
+                loaderDeployed = false;
+                loaderWait = LoaderWait.RAISING;
+                loaderTimer.reset();
+            } else {
+                beginShot();
+            }
+            return;
+        }
+        advanceSegment();
+    }
+
+    private void setLoaderTravelPosition() {
+        loader.loaderLeft.setPosition(0.95);
+        loader.loaderRight.setPosition(0.05);
+    }
+
+    private void pauseForLoader(LoaderWait wait) {
+        follower.stop();
+        drivetrain.stop(true);
+        loaderWait = wait;
+        loaderTimer.reset();
+    }
+
+    private void updateLoaderWait() {
+        double waitSeconds = loaderWait == LoaderWait.COLLECTING
+                ? FLOWER_COLLECTION_SECONDS : LOADER_MOVE_SECONDS;
+        if (loaderTimer.seconds() < waitSeconds) {
+            return;
+        }
+
+        switch (loaderWait) {
+            case LOWERING:
+                loaderWait = null;
+                follower.follow(route[segmentIndex].path);
+                break;
+            case COLLECTING:
+                loaderWait = null;
+                advanceSegment();
+                break;
+            case RAISING:
+                loaderWait = null;
+                beginShot();
+                break;
+        }
+    }
+
+    private void beginShot() {
+        shotPending = true;
+        feedingWindowStarted = false;
+        shotTimer.reset();
+    }
+
+    private void updateShot(boolean targetConfirmed) {
+        boolean ready = targetConfirmed
+                && turret.getFlywheelVelocity() >= FLYWHEEL_READY_TPS;
+        if (!feedingWindowStarted && ready && shotTimer.seconds() < SHOT_READY_SECONDS) {
+            feedingWindowStarted = true;
+            shotTimer.reset();
+        }
+        double deadline = feedingWindowStarted
+                ? route[segmentIndex].shotSeconds : SHOT_READY_SECONDS;
+        if (shotTimer.seconds() >= deadline) {
+            telemetry.addData("Shot", feedingWindowStarted ? "Window complete" : "Skipped: readiness timeout");
+            closeFeed();
+            shotPending = false;
+            advanceSegment();
+            return;
+        }
+        if (feedingWindowStarted && ready) {
+            turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
+            turret.moveBlocker("open");
+            intake.setKickersEnabled(true);
+            telemetry.addData("Shot", "Feeding");
+        } else {
+            closeFeed();
+            telemetry.addData("Shot", "Waiting for upright hive and flywheel speed");
+        }
+    }
+
+    private void closeFeed() {
+        intake.setKickersEnabled(false);
+        turret.moveBlocker("close");
+        turret.moveLink("close");
+    }
+
+    private void advanceSegment() {
         segmentIndex++;
         if (segmentIndex == route.length) {
             finish("All " + route.length + " paths completed");
@@ -330,6 +493,9 @@ public class AutoSolo extends OpMode {
     private void showTelemetry() {
         Pose pose = follower.pose();
         telemetry.addData("Auto Solo", status);
+        if (loaderWait != null) {
+            telemetry.addData("Flower loader", "%s (%.2f s)", loaderWait, loaderTimer.seconds());
+        }
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         if (recoveryStartStatus != null) {
             telemetry.addData("Pinpoint recovery", "%s, %d/%d ready readings",
@@ -341,6 +507,7 @@ public class AutoSolo extends OpMode {
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         if (running) {
             telemetry.addData("Path progress", "%.2f", pathProgress);
+            telemetry.addData("Follower", "%s, busy=%s", follower.mode(), follower.isBusy());
             Segment segment = route[segmentIndex];
             double targetHeading = segment.path.heading(pathProgress);
             if (turnTargetIndex >= 0) {
@@ -370,6 +537,8 @@ public class AutoSolo extends OpMode {
             intake.stop();
         }
         if (turretInitialized) {
+            closeFeed();
+            turret.setFlywheelVelocity(0);
             turret.stopTracking();
         }
         if (follower != null) {

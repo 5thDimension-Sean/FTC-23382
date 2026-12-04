@@ -69,6 +69,10 @@ public class turret {
 
     /** Reports the upright Hive cell and returns true when the audience side is confirmed upright. */
     public boolean trackHive(Pose pose, Telemetry telemetry) {
+        return trackHive(pose, telemetry, true);
+    }
+
+    public boolean trackHive(Pose pose, Telemetry telemetry, boolean targetAudienceSide) {
         if (pose != null) {
             telemetry.addData("Pinpoint (in, deg)", "%.1f, %.1f, %.1f",
                     pose.x(), pose.y(), Math.toDegrees(pose.heading()));
@@ -90,7 +94,7 @@ public class turret {
             lastBlue = blue;
         }
         telemetry.addData("Upright goal", "%s / %s", Constants.selectedTeam, hiveSide.label);
-        return hiveSide == HiveSide.AUDIENCE;
+        return hiveSide == (targetAudienceSide ? HiveSide.AUDIENCE : HiveSide.SCORING_TABLE);
     }
 
     private static HiveSide identifyUprightCell(LLResult result, boolean blue) {

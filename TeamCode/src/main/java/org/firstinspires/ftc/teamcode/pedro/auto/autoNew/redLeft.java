@@ -87,7 +87,7 @@ public class redLeft extends OpMode {
         park = fieldTransform.compose(degrees.of(8, 100, 270));
         parkControl1 = fieldTransform.compose(degrees.of(27.6, 35.8, 0));
 
-        Pose rotatedAimOrigin = fieldTransform.compose(degrees.of(31.5, 6.5, 90));
+        Pose rotatedAimOrigin = fieldTransform.compose(Constants.RED_HIVE_AIM_ORIGIN);
         // Blue aims at local Y = 0, so shift its aim origin to preserve the rotated field target.
         aimOrigin = blue ? rotatedAimOrigin.compose(new Pose(0, RED_HIVE_LATERAL_OFFSET_IN))
                 : rotatedAimOrigin;

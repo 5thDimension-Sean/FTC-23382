@@ -41,15 +41,6 @@ public class intake {
         kickerLeft.setDirection(CRServo.Direction.REVERSE);
     }
 
-    public void stop() {
-        currentPower = 0;
-        lastUpdateTime = System.nanoTime();
-        intakeLeft.setPower(0);
-        intakeRight.setPower(0);
-        kickerLeft.setPower(0);
-        kickerRight.setPower(0);
-    }
-
     /**
      * Gradually adjusts both intake motors toward the target power.
      * Must be called repeatedly inside the op mode loop.
