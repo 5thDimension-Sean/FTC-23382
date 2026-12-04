@@ -39,11 +39,11 @@ public class AutoSolo extends OpMode {
     private static final double RECOVERY_POSITION_TOLERANCE_IN = 4;
     private static final double RECOVERY_HEADING_TOLERANCE_DEG = 20;
 
-    private static final double FLYWHEEL_TARGET_TPS = 1700;
-    private static final double FLYWHEEL_READY_TPS = 1675;
+    private static final double FLYWHEEL_TARGET_TPS = 1500;
+    private static final double FLYWHEEL_READY_TPS = FLYWHEEL_TARGET_TPS - 25;
     private static final double SHOT_READY_SECONDS = 2.5;
     private static final String FLOWER_PICKUP = "Intake 3";
-    private static final double FLOWER_WHEEL_POWER = 0.30;
+    private static final double FLOWER_WHEEL_POWER = 0.50;
     private static final double LOADER_MOVE_SECONDS = 0.75;
     private static final double FLOWER_COLLECTION_SECONDS = 2.0;
 
@@ -208,10 +208,10 @@ public class AutoSolo extends OpMode {
                     .linear(START, FIRST_WAYPOINT), true, 1.0),
             line("Intake first balls", FIRST_INTAKE_HEADING, firstIntake),
             new Segment("CheckHive", Paths.line(firstIntake, hiveCheck)
-                    .linear(firstIntake, hiveCheck, 0.75), true, 0),
+                    .linear(firstIntake, hiveCheck, 0.75), true, 2.0),
             // Two quarter-turn targets keep the turn direction stable near 180 degrees of error.
             new Segment("Second shoot", Paths.line(hiveCheck, secondShoot).linear(hiveCheck, secondShoot),
-                    true, 1.0, secondShootHalfTurn, secondShootFacingHive),
+                    false, 1.0, secondShootHalfTurn, secondShootFacingHive),
             line("Path 5", secondShootFacingHive, pathFiveEnd),
             new Segment(FLOWER_PICKUP, Paths.curve(pathFiveEnd,
                     DEGREES.of(45.3284, 109.549, 0), thirdIntake)
@@ -258,8 +258,11 @@ public class AutoSolo extends OpMode {
                 boolean parking = segmentIndex == route.length - 1;
                 turret.setFlywheelVelocity(parking ? 0 : FLYWHEEL_TARGET_TPS);
                 boolean targetConfirmed = turret.trackHive(fieldPose, telemetry, segmentIndex < 3);
+                double flywheelVelocity = turret.getFlywheelVelocity();
+                telemetry.addData("Flywheel (actual / target ticks/s)", "%.0f / %.0f",
+                        flywheelVelocity, parking ? 0.0 : FLYWHEEL_TARGET_TPS);
                 if (shotPending) {
-                    updateShot(targetConfirmed);
+                    updateShot(targetConfirmed, flywheelVelocity);
                 }
             }
         } else {
@@ -401,9 +404,8 @@ public class AutoSolo extends OpMode {
         shotTimer.reset();
     }
 
-    private void updateShot(boolean targetConfirmed) {
-        boolean ready = targetConfirmed
-                && turret.getFlywheelVelocity() >= FLYWHEEL_READY_TPS;
+    private void updateShot(boolean targetConfirmed, double flywheelVelocity) {
+        boolean ready = targetConfirmed && flywheelVelocity >= FLYWHEEL_READY_TPS;
         if (!feedingWindowStarted && ready && shotTimer.seconds() < SHOT_READY_SECONDS) {
             feedingWindowStarted = true;
             shotTimer.reset();
@@ -424,7 +426,9 @@ public class AutoSolo extends OpMode {
             telemetry.addData("Shot", "Feeding");
         } else {
             closeFeed();
-            telemetry.addData("Shot", "Waiting for upright hive and flywheel speed");
+            telemetry.addData("Shot", "%s; flywheel %.0f / %.0f minimum",
+                    targetConfirmed ? "Hive confirmed upright" : "Expected hive side not confirmed upright",
+                    flywheelVelocity, FLYWHEEL_READY_TPS);
         }
     }
 
