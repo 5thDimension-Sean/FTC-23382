@@ -27,6 +27,7 @@ public class teleop extends OpMode {
     private int loaderPresses;
     private boolean intakeRunning;
     private boolean blockerToggledOpen;
+    private boolean feederEnabled;
     private long nectarMissingSinceNanos = -1;
 
     @Override
@@ -94,13 +95,19 @@ public class teleop extends OpMode {
         } else if (intakePressed) {
             intakeRunning = !intakeRunning;
         }
-        if (gamepad1.leftBumperWasPressed()) {
+        if (gamepad1.dpadLeftWasPressed()) {
             blockerToggledOpen = !blockerToggledOpen;
         }
         boolean blockerOpen = outtakeRunning || gamepad2.left_trigger_pressed
                 || (blockerToggledOpen && !gamepad2.left_bumper);
         turret.moveBlocker(blockerOpen ? "open" : "close");
-        double feederPower = blockerOpen && !outtakeRunning ? FEEDER_POWER : 0;
+        boolean feederTogglePressed = gamepad1.leftBumperWasPressed();
+        if (outtakeRunning) {
+            feederEnabled = false;
+        } else if (feederTogglePressed) {
+            feederEnabled = !feederEnabled;
+        }
+        double feederPower = feederEnabled ? FEEDER_POWER : 0;
         servoFeeder.setPower(feederPower);
         if (outtakeRunning) {
             intake.setPowerGradual(-1);
