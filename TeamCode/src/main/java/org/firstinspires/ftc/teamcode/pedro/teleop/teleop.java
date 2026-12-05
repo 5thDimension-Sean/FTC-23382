@@ -79,7 +79,7 @@ public class teleop extends OpMode {
                 -gamepad1.right_stick_x
         );
 
-        if (gamepad1.rightBumperWasPressed()) {
+        if (gamepad1.leftBumperWasPressed()) {
             loaderPresses++;
             if (loaderPresses % 2 == 0) {
                 loader.position("up");
@@ -90,24 +90,28 @@ public class teleop extends OpMode {
 
         boolean outtakeRunning = gamepad1.left_trigger > 0.5;
         boolean intakePressed = gamepad1.rightTriggerWasPressed();
-        if (outtakeRunning) {
-            intakeRunning = false;
-        } else if (intakePressed) {
-            intakeRunning = !intakeRunning;
-        }
-        if (gamepad1.dpadLeftWasPressed()) {
-            blockerToggledOpen = !blockerToggledOpen;
+        boolean feederTogglePressed = gamepad1.rightBumperWasPressed();
+        if (outtakeRunning || intakePressed) {
+            intakeRunning = !outtakeRunning && !intakeRunning;
+            feederEnabled = false;
+            blockerToggledOpen = false;
+        } else {
+            if (feederTogglePressed && intakeRunning) {
+                feederEnabled = !feederEnabled;
+                blockerToggledOpen = feederEnabled;
+            }
+            if (gamepad1.dpadLeftWasPressed()) {
+                blockerToggledOpen = !blockerToggledOpen;
+                if (!blockerToggledOpen) {
+                    feederEnabled = false;
+                }
+            }
         }
         boolean blockerOpen = outtakeRunning || gamepad2.left_trigger_pressed
                 || (blockerToggledOpen && !gamepad2.left_bumper);
         turret.moveBlocker(blockerOpen ? "open" : "close");
-        boolean feederTogglePressed = gamepad1.leftBumperWasPressed();
-        if (outtakeRunning) {
-            feederEnabled = false;
-        } else if (feederTogglePressed) {
-            feederEnabled = !feederEnabled;
-        }
-        double feederPower = feederEnabled ? FEEDER_POWER : 0;
+        double feederPower = outtakeRunning ? -FEEDER_POWER
+                : (feederEnabled && blockerOpen ? FEEDER_POWER : 0);
         servoFeeder.setPower(feederPower);
         if (outtakeRunning) {
             intake.setPowerGradual(-1);
