@@ -15,7 +15,7 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 @TeleOp(name = "23382 Teleop")
 public class teleop extends OpMode {
 
-    private static final double FEEDER_POWER = 0.60;
+    private static final double FEEDER_POWER = 1.0;
 
     private CRServo servoFeeder;
     private Follower follower;
