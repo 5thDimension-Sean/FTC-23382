@@ -244,7 +244,7 @@ public class turret {
      */
     public void moveBlocker(String position){
         if(position.equalsIgnoreCase("open")){
-            blocker.setPosition(0.17);
+            blocker.setPosition(0.25);
         } else if(position.equalsIgnoreCase("close")){
             blocker.setPosition(0.47);
         }
