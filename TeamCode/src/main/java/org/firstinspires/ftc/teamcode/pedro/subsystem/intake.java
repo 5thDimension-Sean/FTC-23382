@@ -25,20 +25,26 @@ public class intake {
         lastUpdateTime = System.nanoTime();
         intakeLeft.setPower(0);
         intakeRight.setPower(0);
-        kickerLeft.setPower(0);
-        kickerRight.setPower(0);
+        if (kickerLeft != null && kickerRight != null) {
+            kickerLeft.setPower(0);
+            kickerRight.setPower(0);
+        }
     }
 
     // Maximum power change per second
     private static final double RAMP_RATE = 6.5;
 
     public void init(HardwareMap hardwareMap){
-        intakeLeft = hardwareMap.get(DcMotor.class, "intakeLeft");
-        intakeRight = hardwareMap.get(DcMotor.class, "intakeRight");
-        intakeLeft.setDirection(DcMotor.Direction.REVERSE);
+        initMotors(hardwareMap);
         kickerLeft = hardwareMap.get(CRServo.class, "kickerLeft");
         kickerRight = hardwareMap.get(CRServo.class, "kickerRight");
         kickerLeft.setDirection(CRServo.Direction.REVERSE);
+    }
+
+    public void initMotors(HardwareMap hardwareMap) {
+        intakeLeft = hardwareMap.get(DcMotor.class, "intakeLeft");
+        intakeRight = hardwareMap.get(DcMotor.class, "intakeRight");
+        intakeLeft.setDirection(DcMotor.Direction.REVERSE);
     }
 
     /**
@@ -68,15 +74,11 @@ public class intake {
         } else {
             currentPower += Math.copySign(maxChange, difference);
         }
-        double kickerPower;
-
-        if (kickersEnabled || targetPower < 0) {
-            kickerPower = targetPower;
-        } else {
-            kickerPower = 0;
+        if (kickerLeft != null && kickerRight != null) {
+            double kickerPower = (kickersEnabled || targetPower < 0) ? targetPower : 0;
+            kickerLeft.setPower(kickerPower);
+            kickerRight.setPower(kickerPower);
         }
-        kickerLeft.setPower(kickerPower);
-        kickerRight.setPower(kickerPower);
         intakeLeft.setPower(currentPower);
         intakeRight.setPower(currentPower);
     }

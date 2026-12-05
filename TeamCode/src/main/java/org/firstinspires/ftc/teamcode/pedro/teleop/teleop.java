@@ -4,6 +4,7 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.CRServo;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
@@ -14,6 +15,9 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 @TeleOp(name = "23382 Teleop")
 public class teleop extends OpMode {
 
+    private static final double FEEDER_POWER = 0.60;
+
+    private CRServo servoFeeder;
     private Follower follower;
     private Pose fieldToAimFrame;
     intake intake = new intake();
@@ -28,12 +32,14 @@ public class teleop extends OpMode {
     @Override
     public void init() {
         follower = Constants.createForTeleOp(hardwareMap);
-        intake.init(hardwareMap);
+        intake.initMotors(hardwareMap);
         turret.init(hardwareMap);
         loader.init(hardwareMap);
         nectar.init(hardwareMap);
         loader.position("up");
         turret.moveBlocker("close");
+        servoFeeder = hardwareMap.get(CRServo.class, "servoFeeder");
+        servoFeeder.setPower(0);
     }
 
     @Override
@@ -94,7 +100,8 @@ public class teleop extends OpMode {
         boolean blockerOpen = outtakeRunning || gamepad2.left_trigger_pressed
                 || (blockerToggledOpen && !gamepad2.left_bumper);
         turret.moveBlocker(blockerOpen ? "open" : "close");
-        intake.setKickersEnabled(intakeRunning && blockerOpen);
+        double feederPower = blockerOpen && !outtakeRunning ? FEEDER_POWER : 0;
+        servoFeeder.setPower(feederPower);
         if (outtakeRunning) {
             intake.setPowerGradual(-1);
         } else if (intakeRunning) {
@@ -144,6 +151,7 @@ public class teleop extends OpMode {
         telemetry.addData("Target Position(turret)", turret.turretServo.getPosition());
         telemetry.addData("Target Position(loaderLeft)", loader.loaderLeft.getPosition());
         telemetry.addData("Target Position(loaderRight)", loader.loaderRight.getPosition());
+        telemetry.addData("Feeder power", feederPower);
         telemetry.addData("Intake running", intakeRunning);
         telemetry.addData("Outtake running", outtakeRunning);
         telemetry.addData("Turret flywheel on", intakeRunning);
@@ -154,6 +162,9 @@ public class teleop extends OpMode {
 
     @Override
     public void stop() {
+        if (servoFeeder != null) {
+            servoFeeder.setPower(0);
+        }
         turret.stopTracking();
     }
 }
