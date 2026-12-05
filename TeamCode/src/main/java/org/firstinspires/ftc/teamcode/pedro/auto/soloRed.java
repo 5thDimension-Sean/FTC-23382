@@ -15,7 +15,6 @@ import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import static org.firstinspires.ftc.robotcore.external.BlocksOpModeCompanion.telemetry;
 
-@Autonomous(name = "Solo_R", group = "Auto", preselectTeleOp = "23382 Teleop")
 public class soloRed extends OpMode {
     private Follower follower;
     private Command routine;

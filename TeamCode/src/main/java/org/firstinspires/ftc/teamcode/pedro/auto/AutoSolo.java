@@ -22,7 +22,6 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.nectarSensors;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
-@Autonomous(name = "Auto Solo", group = "Auto")
 public class AutoSolo extends OpMode {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     // RedAutoSolo.pp.json from Pedro Pathing Visualizer.
