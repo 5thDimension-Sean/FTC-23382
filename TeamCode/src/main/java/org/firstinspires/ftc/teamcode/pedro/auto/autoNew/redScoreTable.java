@@ -17,7 +17,7 @@ import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 
 @Autonomous(name = "redScoreTable", group = "Auto", preselectTeleOp = "23382 Teleop")
-public class redScoreTable extends redAudience {
+public class redScoreTable extends USELESS {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     private static final Pose RED_START = DEGREES.of(29.5, 132, 90);
     private static final long TIP_TIMEOUT_MS = 20000;
@@ -44,7 +44,7 @@ public class redScoreTable extends redAudience {
         start = transform.compose(RED_START);
         flower = transform.compose(DEGREES.of(46.5, 112, 90));
         flowerControl = transform.compose(DEGREES.of(27.6036, 106.2041, 0));
-        pickup = transform.compose(DEGREES.of(45, 122, 90));
+        pickup = transform.compose(DEGREES.of(45.2225, 120.5166, 90));
         returnControl = transform.compose(DEGREES.of(47.7998, 91.8959, 0));
         parkingPose = transform.compose(DEGREES.of(7.7872, 120.7023, 90));
         timeoutParkingPose = transform.compose(DEGREES.of(7, 120, 90));
@@ -87,8 +87,8 @@ public class redScoreTable extends redAudience {
     }
 
     @Override
-    protected double flywheelTargetTps() {
-        return spinFlywheel ? Constants.FLYWHEEL_TARGET_TPS : 0;
+    protected double flywheelTargetTps(Pose fieldPose) {
+        return spinFlywheel ? super.flywheelTargetTps(fieldPose) : 0;
     }
 
     @Override

@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.pedro.auto.autoNew;
 
 import com.pedropathing.api.Paths;
 import com.pedropathing.api.PoseFactory;
+import com.pedropathing.ivy.Command;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
@@ -9,7 +10,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 @Autonomous(name = "redCorner", group = "Auto", preselectTeleOp = "23382 Teleop")
-public class redCorner extends redAudience {
+public class redCorner extends USELESS {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     private static final Pose RED_START = DEGREES.of(31.5, 6.5, 180);
 
@@ -32,10 +33,15 @@ public class redCorner extends redAudience {
         garden = transform.compose(DEGREES.of(10, 6.5, 180));
         backShoot = transform.compose(DEGREES.of(31.5, 6.5, 180));
         flower = transform.compose(DEGREES.of(23, 46.5, 180));
-        pickup = transform.compose(DEGREES.of(14.5, 46.5, 180));
+        pickup = transform.compose(DEGREES.of(13, 46.5, 180));
         backShoot2 = transform.compose(DEGREES.of(31.8282, 6.3669, 180));
         park = transform.compose(DEGREES.of(7.4935, 99.9383, 270));
         parkControl = transform.compose(DEGREES.of(27.6036, 35.8024, 0));
+    }
+
+    @Override
+    protected Command autoRoutine() {
+        return finishWithPark(scoringRoute(0));
     }
 
     @Override

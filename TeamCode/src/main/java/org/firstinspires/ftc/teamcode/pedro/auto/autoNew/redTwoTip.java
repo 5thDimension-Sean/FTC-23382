@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.auto.AutoDrive;
 
+import static com.pedropathing.ivy.commands.Commands.conditional;
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.commands.Commands.waitUntil;
@@ -17,12 +18,13 @@ import static com.pedropathing.ivy.groups.Groups.parallel;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 
 @Autonomous(name = "redTwoTip", group = "Auto", preselectTeleOp = "23382 Teleop")
-public class redTwoTip extends redAudience {
+public class redTwoTip extends USELESS {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     private static final Pose RED_START = DEGREES.of(31.5, 6.5, 180);
 
     private final Pose start;
     private final Pose garden;
+    private final Pose backShootCheck;
     private final Pose otherSide;
     private final Pose otherSideControl;
     private final Pose flower;
@@ -41,11 +43,12 @@ public class redTwoTip extends redAudience {
         super(alliance, transform, RED_START);
         start = transform.compose(RED_START);
         garden = transform.compose(DEGREES.of(10, 6.5, 180));
+        backShootCheck = transform.compose(DEGREES.of(31.3389, 6.6793, -179.5186));
         otherSide = transform.compose(DEGREES.of(29.5, 132, 270));
-        otherSideControl = transform.compose(DEGREES.of(33.6814, 40.0442, 0));
+        otherSideControl = transform.compose(DEGREES.of(25.8309, 30.4209, 0));
         flower = transform.compose(DEGREES.of(46.5, 112, 90));
         flowerControl = transform.compose(DEGREES.of(33.8714, 115.1943, 0));
-        pickup = transform.compose(DEGREES.of(45, 122, 90));
+        pickup = transform.compose(DEGREES.of(46.5, 134, 90));
         returnPose = transform.compose(DEGREES.of(29.5, 132, 90));
         returnControl = transform.compose(DEGREES.of(47.8, 91.9, 0));
         park = transform.compose(DEGREES.of(7, 120, 90));
@@ -56,8 +59,13 @@ public class redTwoTip extends redAudience {
         return Paths.line(start, garden).tangent();
     }
 
+    public Path backShootCheck() {
+        return Paths.line(garden, backShootCheck).reverseTangent();
+    }
+
     public Path otherSide() {
-        return Paths.curve(garden, otherSideControl, otherSide).linear(garden, otherSide);
+        Pose otherSideStart = backShootCheck.withHeading(garden.heading());
+        return Paths.curve(otherSideStart, otherSideControl, otherSide).linear(otherSideStart, otherSide);
     }
 
     @Override
@@ -93,13 +101,20 @@ public class redTwoTip extends redAudience {
     @Override
     protected Command autoRoutine() {
         return sequential(
-                shoot("First shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
                 instant(this::startIntake),
                 drivePath("Garden", garden()),
                 waitMs(750),
+                drivePath("Back to check audience cell", backShootCheck()),
+                instant(() -> setStage("Waiting to check audience cell")),
+                waitMs(2000),
+                conditional(this::isTargetHiveCellTipped,
+                        instant(() -> setStage("Audience cell tipped: skip shot")),
+                        shoot("Audience shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS)),
                 instant(() -> crossingToScorerSide = true),
                 drivePath("Cross to scorer side", otherSide()),
-                shoot("Second shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
+                conditional(this::lastShotFed,
+                        instant(() -> setStage("Already fed on audience side: skip shot")),
+                        shoot("Scorer-side fallback shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS)),
                 drivePath("Go to flower", goToFlower()),
                 instant(() -> setLoaderPosition("down")),
                 waitMs(500),

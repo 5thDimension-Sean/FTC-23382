@@ -29,6 +29,8 @@ public class turret {
     private double lastHiveFrame = Double.NaN;
     private boolean lastBlue;
     private HiveSide hiveSide;
+    private boolean audienceCellTipped;
+    private boolean scoringTableCellTipped;
 
     private enum HiveSide {
         AUDIENCE("Backward (audience side)"),
@@ -85,12 +87,13 @@ public class turret {
         }
         boolean blue = Constants.isBlue();
         if (!blue && !Constants.colorRight.equals(Constants.selectedTeam)) {
+            clearTippedCells();
             telemetry.addData("Upright goal", "Unknown - select alliance during INIT");
             return false;
         }
         LLResult result = visionFrames.freshResult(limelight);
         if (result == null) {
-            lastHiveFrame = Double.NaN;
+            clearTippedCells();
             telemetry.addData("Upright goal", "Unknown - waiting for fresh AprilTags on pipeline 0");
             return false;
         }
@@ -103,7 +106,17 @@ public class turret {
         return hiveSide == (targetAudienceSide ? HiveSide.AUDIENCE : HiveSide.SCORING_TABLE);
     }
 
-    private static HiveSide identifyUprightCell(LLResult result, boolean blue) {
+    public boolean isHiveCellTipped(boolean targetAudienceSide) {
+        return targetAudienceSide ? audienceCellTipped : scoringTableCellTipped;
+    }
+
+    private void clearTippedCells() {
+        lastHiveFrame = Double.NaN;
+        audienceCellTipped = false;
+        scoringTableCellTipped = false;
+    }
+
+    private HiveSide identifyUprightCell(LLResult result, boolean blue) {
         // Each alliance has two clusters of four tags. Blue's first cluster faces the audience.
         int firstId = 30;
         int audience = 1;
@@ -137,6 +150,8 @@ public class turret {
             }
         }
         int scoringTable = 1 - audience;
+        audienceCellTipped = inverted[audience] && !upright[audience];
+        scoringTableCellTipped = inverted[scoringTable] && !upright[scoringTable];
         boolean audienceUp = upright[audience] && !inverted[audience];
         boolean scoringUp = upright[scoringTable] && !inverted[scoringTable];
         if (audienceUp && scoringUp) {

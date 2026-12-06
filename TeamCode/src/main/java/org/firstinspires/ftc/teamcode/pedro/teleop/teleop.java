@@ -167,14 +167,11 @@ public class teleop extends OpMode {
             intake.setPowerGradual(0);
         }
 
-        double flywheelTarget = intakeRunning || outtakeRunning ? Constants.FLYWHEEL_TARGET_TPS : 0;
-        // boolean nectarDetected = nectar.nectarPresent(telemetry);
-        // if (intakeRunning && !nectarDetected) {
-        //     flywheelTarget = Constants.POLLEN_FLYWHEEL_TARGET_TPS;
-        // }
         follower.update();
         boolean manualTurret = gamepad2.b || gamepad2.x;
         Pose fieldPose = updatePositionReset(follower.pose(), manualTurret || outtakeRunning);
+        double shotTarget = fieldPoseKnown ? Constants.flywheelTargetTps(fieldPose) : Constants.FLYWHEEL_TARGET_TPS;
+        double flywheelTarget = intakeRunning || outtakeRunning ? shotTarget : 0;
 
         // Aim immediately after the odometry update, before slower vision/telemetry work.
         if (resetStartPose != null && Constants.LIMELIGHT_ROTATES_WITH_TURRET) {

@@ -7,7 +7,6 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
-import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.util.RobotLog;
 
@@ -21,17 +20,19 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.conditional;
 import static com.pedropathing.ivy.commands.Commands.instant;
+import static com.pedropathing.ivy.commands.Commands.lazy;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.commands.Commands.waitUntil;
 import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 
 
-public class redAudience extends OpMode {
+public class USELESS extends OpMode {
     protected static final long INITIAL_SHOT_READY_TIMEOUT_MS = 2500;
     private static final long SHOT_READY_TIMEOUT_MS = 750;
     protected static final long SHOT_DURATION_MS = 1500;
     protected static final long FINAL_SHOT_DURATION_MS = 2500;
+    private static final long AUDIENCE_EXTRA_SHOT_MS = 1000;
     private static final long TURN_TIMEOUT_MS = 1500;
     private static final double HEADING_TOLERANCE = Math.toRadians(8);
 
@@ -43,10 +44,13 @@ public class redAudience extends OpMode {
     private final turret turret = new turret();
     private boolean intakeRunning;
     private boolean shotRequested;
+    private boolean shotFed;
     private boolean hiveTargetConfirmed;
     private double flywheelVelocity;
     private boolean feeding;
     private boolean scoringStopped;
+    private boolean watchForTippedCell;
+    private Pose earlyParkStart;
     private String stage = "INIT";
     private String matchLoaderTarget;
     private final String alliance;
@@ -61,15 +65,15 @@ public class redAudience extends OpMode {
     private final Pose park;
     private final Pose parkControl1;
 
-    public redAudience() {
+    public USELESS() {
         this(Constants.colorRight, Pose.zero());
     }
 
-    protected redAudience(String alliance, Pose fieldTransform) {
+    protected USELESS(String alliance, Pose fieldTransform) {
         this(alliance, fieldTransform, new Pose(31.5, 6.5, Math.PI));
     }
 
-    protected redAudience(String alliance, Pose fieldTransform, Pose redStart) {
+    protected USELESS(String alliance, Pose fieldTransform, Pose redStart) {
         this.alliance = alliance;
         logTag = getClass().getSimpleName();
         PoseFactory degrees = PoseFactory.degrees();
@@ -77,7 +81,7 @@ public class redAudience extends OpMode {
         garden = fieldTransform.compose(degrees.of(10, 6.5, 180));
         backShoot = fieldTransform.compose(degrees.of(55, 7, -179.3489));
         goToFlower = fieldTransform.compose(degrees.of(23, 46.5, 180));
-        getFlower = fieldTransform.compose(degrees.of(14.5, 46.5, 180));
+        getFlower = fieldTransform.compose(degrees.of(12, 46.5, 180));
         back = goToFlower;
         backShoot2 = fieldTransform.compose(degrees.of(55, 7, 180));
         park = fieldTransform.compose(degrees.of(8, 100, 270));
@@ -110,7 +114,11 @@ public class redAudience extends OpMode {
     }
 
     public Path park() {
-        return Paths.curve(backShoot2, parkControl1, park).linear(backShoot2, park);
+        return audienceParkFrom(backShoot2);
+    }
+
+    private Path audienceParkFrom(Pose parkStart) {
+        return Paths.curve(parkStart, parkControl1, park).linear(parkStart, park);
     }
 
     protected final Command drivePath(String name, Path path) {
@@ -141,6 +149,7 @@ public class redAudience extends OpMode {
         turret.moveBlocker(feeding ? "open" : "close");
         intake.setFeederPower(feeding ? 1 : 0);
         this.feeding = feeding;
+        shotFed |= feeding;
     }
 
     protected boolean targetsRedRouteAudienceSide() {
@@ -155,12 +164,20 @@ public class redAudience extends OpMode {
         return hiveTargetConfirmed;
     }
 
+    protected final boolean isTargetHiveCellTipped() {
+        return turret.isHiveCellTipped(targetsPhysicalAudienceSide());
+    }
+
+    protected final boolean lastShotFed() {
+        return shotFed;
+    }
+
     protected boolean canShootAtHive() {
         return isHiveTargetConfirmed();
     }
 
-    protected double flywheelTargetTps() {
-        return Constants.FLYWHEEL_TARGET_TPS;
+    protected double flywheelTargetTps(Pose fieldPose) {
+        return Constants.flywheelTargetTps(fieldPose);
     }
 
     private boolean shotReady() {
@@ -169,7 +186,10 @@ public class redAudience extends OpMode {
 
     protected final Command shoot(String name, long readyTimeoutMs, long feedDurationMs) {
         return sequential(
-                instant(() -> setStage(name + " setup")),
+                instant(() -> {
+                    setStage(name + " setup");
+                    shotFed = false;
+                }),
                 race(waitUntil(this::shotReady), waitMs(readyTimeoutMs)),
                 conditional(this::shotReady,
                         sequential(
@@ -214,17 +234,32 @@ public class redAudience extends OpMode {
     }
 
     protected Command autoRoutine() {
+        return finishWithPark(race(waitUntil(this::detectTippedCell),
+                scoringRoute(AUDIENCE_EXTRA_SHOT_MS)));
+    }
+
+    private boolean detectTippedCell() {
+        if (watchForTippedCell && isTargetHiveCellTipped()) {
+            earlyParkStart = follower.pose();
+            return true;
+        }
+        return false;
+    }
+
+    protected final Command scoringRoute(long extraShotMs) {
         return sequential(
                 instant(() -> setStage("Flywheel spin-up")),
-                shoot("First shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
+                shoot("First shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS + extraShotMs),
                 instant(this::startIntake),
                 drivePath("Garden", garden()),
                 instant(() -> setStage("Wait at garden")),
                 waitMs(750),
+                instant(() -> watchForTippedCell = true),
                 drivePath("Back to shoot", backShoot()),
                 instant(() -> setStage("Wait at shooting position")),
                 waitMs(2000),
-                shoot("Second shot", SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
+                shoot("Second shot", SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS + extraShotMs),
+                instant(() -> watchForTippedCell = false),
                 drivePath("Go to flower", goToFlower()),
                 instant(() -> setLoaderPosition("down")),
                 waitMs(500),
@@ -232,10 +267,19 @@ public class redAudience extends OpMode {
                 waitMs(2000),
                 drivePath("Back out of flower", back()),
                 instant(() -> setLoaderPosition("drive")),
+                instant(() -> watchForTippedCell = true),
                 drivePath("Back to shooting position", backShoot2()),
-                shoot("Final shot", SHOT_READY_TIMEOUT_MS, FINAL_SHOT_DURATION_MS),
+                shoot("Final shot", SHOT_READY_TIMEOUT_MS, FINAL_SHOT_DURATION_MS + extraShotMs)
+        );
+    }
+
+    protected final Command finishWithPark(Command scoring) {
+        return sequential(
+                scoring,
                 instant(this::stopScoring),
-                drivePath("Park", park())
+                lazy(() -> earlyParkStart == null
+                        ? drivePath("Park", park())
+                        : drivePath("Cell tipped: park", audienceParkFrom(earlyParkStart)))
         );
     }
 
@@ -282,7 +326,9 @@ public class redAudience extends OpMode {
         Pose fieldPose = follower.pose();
         if (!scoringStopped) {
             boolean audienceSide = targetsPhysicalAudienceSide();
-            turret.setFlywheelVelocity(flywheelTargetTps());
+            double flywheelTarget = flywheelTargetTps(fieldPose);
+            turret.setFlywheelVelocity(flywheelTarget);
+            telemetry.addData("Flywheel target (ticks/s)", "%.0f", flywheelTarget);
             turret.aimAtHive(fieldPose, audienceSide, telemetry);
             flywheelVelocity = turret.getFlywheelVelocity();
             hiveTargetConfirmed = turret.trackHive(fieldPose, telemetry, audienceSide);

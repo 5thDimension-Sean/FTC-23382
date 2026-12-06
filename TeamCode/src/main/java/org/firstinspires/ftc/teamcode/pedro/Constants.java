@@ -27,6 +27,8 @@ public class Constants {
     private static final double HIVE_CENTER_OFFSET_IN = 25.5 / 2;
     private static final double HIVE_CELL_OFFSET_IN = (18.84 + 12.04) / 2;
     public static final double FLYWHEEL_TARGET_TPS = 1500;
+    public static final double CORNER_FLYWHEEL_TARGET_TPS = 1550;
+    private static final double CORNER_ZONE_IN = 48;
     public static final double FLYWHEEL_MIN_FEED_TPS = 1400;
     public static final double POLLEN_FLYWHEEL_TARGET_TPS = FLYWHEEL_TARGET_TPS - 100;
     public static final double TURRET_FLYWHEEL_KP = 8.0;
@@ -50,6 +52,15 @@ public class Constants {
         double x = FIELD_CENTER_IN + (isBlue() ? HIVE_CENTER_OFFSET_IN : -HIVE_CENTER_OFFSET_IN);
         double y = FIELD_CENTER_IN + (audienceSide ? -HIVE_CELL_OFFSET_IN : HIVE_CELL_OFFSET_IN);
         return new Pose(x, y);
+    }
+
+    public static double flywheelTargetTps(Pose fieldPose) {
+        double fromCenterX = Math.abs(fieldPose.x() - FIELD_CENTER_IN);
+        double fromCenterY = Math.abs(fieldPose.y() - FIELD_CENTER_IN);
+        double cornerBoundary = FIELD_CENTER_IN - CORNER_ZONE_IN;
+        boolean inCorner = fromCenterX >= cornerBoundary && fromCenterX <= FIELD_CENTER_IN
+                && fromCenterY >= cornerBoundary && fromCenterY <= FIELD_CENTER_IN;
+        return inCorner ? CORNER_FLYWHEEL_TARGET_TPS : FLYWHEEL_TARGET_TPS;
     }
 
     public static Follower create(HardwareMap h) {
