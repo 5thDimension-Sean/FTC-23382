@@ -22,26 +22,38 @@ public class Constants {
     public static final String colorLeft = "BLUE";
     public static final String colorRight = "RED";
     public static String selectedTeam = "UNSELECTED";
-    public static final Pose RED_HIVE_AIM_ORIGIN = new Pose(31.5, 6.5, Math.PI / 2);
-    public static final double FLYWHEEL_TARGET_TPS = 1450;
-    public static final double FLYWHEEL_MIN_FEED_TPS = FLYWHEEL_TARGET_TPS - 25;
+    public static final double FIELD_CENTER_IN = 72;
+    public static final Pose BLUE_FIELD_ROTATION = new Pose(2 * FIELD_CENTER_IN, 2 * FIELD_CENTER_IN, Math.PI);
+    private static final double HIVE_CENTER_OFFSET_IN = 25.5 / 2;
+    private static final double HIVE_CELL_OFFSET_IN = (18.84 + 12.04) / 2;
+    public static final double FLYWHEEL_TARGET_TPS = 1500;
+    public static final double FLYWHEEL_MIN_FEED_TPS = 1400;
     public static final double POLLEN_FLYWHEEL_TARGET_TPS = FLYWHEEL_TARGET_TPS - 100;
+    public static final double TURRET_FLYWHEEL_KP = 8.0;
+    public static final double TURRET_FLYWHEEL_KI = 0.3;
+    public static final double TURRET_FLYWHEEL_KD = 2.0;
+    public static final double TURRET_FLYWHEEL_KF = 14;
     // The Limelight's robot-space pose must be calibrated with the turret straight ahead.
     // Set false for a camera that is fixed to the chassis.
     public static final boolean LIMELIGHT_ROTATES_WITH_TURRET = true;
     // Turret rotation axis relative to the Pinpoint tracking origin, in inches.
     public static final double TURRET_PIVOT_FORWARD_IN = 0;
     public static final double TURRET_PIVOT_LEFT_IN = 0;
-    private static Pose teleOpAimOrigin;
+    private static String teleOpAutoAlliance;
 
     /** Blue side tracks the blue AprilTags (IDs 38-45); red side tracks the red tags (IDs 30-37). */
     public static boolean isBlue() {
         return colorLeft.equals(selectedTeam);
     }
 
+    public static Pose hiveCellTarget(boolean audienceSide) {
+        double x = FIELD_CENTER_IN + (isBlue() ? HIVE_CENTER_OFFSET_IN : -HIVE_CENTER_OFFSET_IN);
+        double y = FIELD_CENTER_IN + (audienceSide ? -HIVE_CELL_OFFSET_IN : HIVE_CELL_OFFSET_IN);
+        return new Pose(x, y);
+    }
 
     public static Follower create(HardwareMap h) {
-        teleOpAimOrigin = null;
+        teleOpAutoAlliance = null;
         return create(h, new PinpointLocalizer(h, localizerConfig));
     }
 
@@ -51,14 +63,12 @@ public class Constants {
         return create(h, new TeleOpLocalizer(pinpoint));
     }
 
-    public static void setTeleOpAimOrigin(Pose pose) {
-        teleOpAimOrigin = pose;
+    public static void setTeleOpAutoAlliance(String alliance) {
+        teleOpAutoAlliance = alliance;
     }
 
-    public static Pose consumeTeleOpAimOrigin() {
-        Pose pose = teleOpAimOrigin;
-        teleOpAimOrigin = null;
-        return pose;
+    public static String getTeleOpAutoAlliance() {
+        return teleOpAutoAlliance;
     }
 
     private static Follower create(HardwareMap h, Localizer localizer) {

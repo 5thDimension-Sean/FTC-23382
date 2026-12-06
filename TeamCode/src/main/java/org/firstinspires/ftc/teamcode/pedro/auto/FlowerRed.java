@@ -12,7 +12,7 @@ import com.pedropathing.paths.Path;
 import com.pedropathing.ivy.Scheduler;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.groups.Groups.sequential;
-import static com.pedropathing.ivy.pedro.PedroCommands.follow;
+import static org.firstinspires.ftc.teamcode.pedro.auto.AutoDrive.follow;
 
 public class FlowerRed extends OpMode {
     private Follower follower;
@@ -83,6 +83,7 @@ public class FlowerRed extends OpMode {
     }
     @Override
     public void start() {
+        Constants.setTeleOpAutoAlliance(Constants.colorRight);
         routine = autoRoutine();
         schedule(routine);
     }

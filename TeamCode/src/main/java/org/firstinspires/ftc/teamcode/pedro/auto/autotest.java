@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.pedropathing.follower.Follower;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
 import com.pedropathing.api.PoseFactory;
 import com.pedropathing.math.Pose;
 import static com.pedropathing.api.Paths.*;
@@ -12,9 +13,10 @@ import com.pedropathing.paths.Path;
 import com.pedropathing.ivy.Scheduler;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.groups.Groups.sequential;
-import static com.pedropathing.ivy.pedro.PedroCommands.follow;
+import static org.firstinspires.ftc.teamcode.pedro.auto.AutoDrive.follow;
 @Autonomous(name = "autoTestDONOTUSE", group = "Auto")
 public class autotest extends OpMode {
+    private final loader matchLoader = new loader();
     private Follower follower;
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
@@ -49,6 +51,8 @@ public class autotest extends OpMode {
 
     @Override
     public void init() {
+        matchLoader.init(hardwareMap);
+        Constants.selectedTeam = Constants.colorRight;
         Scheduler.reset();
         follower = Constants.create(hardwareMap);
         follower.setPose(start);
@@ -56,6 +60,8 @@ public class autotest extends OpMode {
     }
     @Override
     public void start() {
+        matchLoader.position("drive");
+        Constants.setTeleOpAutoAlliance(Constants.colorRight);
         schedule(autoRoutine());
     }
     @Override

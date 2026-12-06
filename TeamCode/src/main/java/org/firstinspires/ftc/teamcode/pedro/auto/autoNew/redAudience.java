@@ -12,6 +12,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.auto.AutoDrive;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
 // import org.firstinspires.ftc.teamcode.pedro.subsystem.nectarSensors;
@@ -24,15 +25,15 @@ import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.commands.Commands.waitUntil;
 import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.sequential;
-import static com.pedropathing.ivy.pedro.PedroCommands.follow;
-import static org.firstinspires.ftc.teamcode.pedro.subsystem.turret.RED_HIVE_LATERAL_OFFSET_IN;
 
-@Autonomous(name = "redAudience", group = "Auto", preselectTeleOp = "23382 Teleop")
+
 public class redAudience extends OpMode {
-    private static final long INITIAL_SHOT_READY_TIMEOUT_MS = 2500;
+    protected static final long INITIAL_SHOT_READY_TIMEOUT_MS = 2500;
     private static final long SHOT_READY_TIMEOUT_MS = 750;
-    private static final long SHOT_DURATION_MS = 1000;
-    private static final long FINAL_SHOT_DURATION_MS = 2000;
+    protected static final long SHOT_DURATION_MS = 1500;
+    protected static final long FINAL_SHOT_DURATION_MS = 2500;
+    private static final long TURN_TIMEOUT_MS = 1500;
+    private static final double HEADING_TOLERANCE = Math.toRadians(8);
 
     protected Follower follower;
     private Command routine;
@@ -42,7 +43,7 @@ public class redAudience extends OpMode {
     private final turret turret = new turret();
     private boolean intakeRunning;
     private boolean shotRequested;
-    private boolean audienceConfirmed;
+    private boolean hiveTargetConfirmed;
     private double flywheelVelocity;
     private boolean feeding;
     private boolean scoringStopped;
@@ -51,8 +52,6 @@ public class redAudience extends OpMode {
     private final String alliance;
     private final String logTag;
     private final Pose start;
-    private final Pose aimOrigin;
-    private final Pose fieldToAimFrame;
     private final Pose garden;
     private final Pose backShoot;
     private final Pose goToFlower;
@@ -72,24 +71,18 @@ public class redAudience extends OpMode {
 
     protected redAudience(String alliance, Pose fieldTransform, Pose redStart) {
         this.alliance = alliance;
-        boolean blue = Constants.colorLeft.equals(alliance);
         logTag = getClass().getSimpleName();
         PoseFactory degrees = PoseFactory.degrees();
         start = fieldTransform.compose(redStart);
         garden = fieldTransform.compose(degrees.of(10, 6.5, 180));
         backShoot = fieldTransform.compose(degrees.of(55, 7, -179.3489));
         goToFlower = fieldTransform.compose(degrees.of(23, 46.5, 180));
-        getFlower = fieldTransform.compose(degrees.of(16, 46.5, 180));
+        getFlower = fieldTransform.compose(degrees.of(14.5, 46.5, 180));
         back = goToFlower;
         backShoot2 = fieldTransform.compose(degrees.of(55, 7, 180));
         park = fieldTransform.compose(degrees.of(8, 100, 270));
         parkControl1 = fieldTransform.compose(degrees.of(27.6, 35.8, 0));
 
-        Pose rotatedAimOrigin = fieldTransform.compose(Constants.RED_HIVE_AIM_ORIGIN);
-        // Blue aims at local Y = 0, so shift its aim origin to preserve the rotated field target.
-        aimOrigin = blue ? rotatedAimOrigin.compose(new Pose(0, RED_HIVE_LATERAL_OFFSET_IN))
-                : rotatedAimOrigin;
-        fieldToAimFrame = aimOrigin.invert();
     }
 
     public Path garden() {
@@ -121,7 +114,22 @@ public class redAudience extends OpMode {
     }
 
     protected final Command drivePath(String name, Path path) {
-        return sequential(instant(() -> setStage(name)), follow(follower, path));
+        return sequential(instant(() -> setStage(name)), AutoDrive.follow(follower, path));
+    }
+
+    protected final boolean atHeading(double heading) {
+        double error = Math.IEEEremainder(heading - follower.pose().heading(), 2 * Math.PI);
+        return Math.abs(error) <= HEADING_TOLERANCE;
+    }
+
+    protected final Command turnTo(String stage, double heading) {
+        return sequential(
+                instant(() -> {
+                    setStage(stage);
+                    follower.hold(follower.pose().withHeading(heading));
+                }),
+                race(waitUntil(() -> atHeading(heading)), waitMs(TURN_TIMEOUT_MS))
+        );
     }
 
     protected final void setStage(String stage) {
@@ -131,16 +139,24 @@ public class redAudience extends OpMode {
 
     private void setFeeding(boolean feeding) {
         turret.moveBlocker(feeding ? "open" : "close");
-        intake.setKickersEnabled(feeding);
+        intake.setFeederPower(feeding ? 1 : 0);
         this.feeding = feeding;
     }
 
-    protected final boolean isAudienceConfirmed() {
-        return audienceConfirmed;
+    protected boolean targetsRedRouteAudienceSide() {
+        return true;
+    }
+
+    private boolean targetsPhysicalAudienceSide() {
+        return targetsRedRouteAudienceSide() != Constants.colorLeft.equals(alliance);
+    }
+
+    protected final boolean isHiveTargetConfirmed() {
+        return hiveTargetConfirmed;
     }
 
     protected boolean canShootAtHive() {
-        return isAudienceConfirmed();
+        return isHiveTargetConfirmed();
     }
 
     protected double flywheelTargetTps() {
@@ -189,7 +205,6 @@ public class redAudience extends OpMode {
         shotRequested = false;
         setFeeding(false);
         intake.stop();
-        turret.moveLink("close");
         turret.setFlywheelVelocity(0);
         turret.stopTracking();
     }
@@ -204,29 +219,23 @@ public class redAudience extends OpMode {
                 shoot("First shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
                 instant(this::startIntake),
                 drivePath("Garden", garden()),
-                waitUntil(() -> !follower.isBusy()),
                 instant(() -> setStage("Wait at garden")),
                 waitMs(750),
                 drivePath("Back to shoot", backShoot()),
-                waitUntil(() -> !follower.isBusy()),
                 instant(() -> setStage("Wait at shooting position")),
                 waitMs(2000),
                 shoot("Second shot", SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
                 drivePath("Go to flower", goToFlower()),
-                waitUntil(() -> !follower.isBusy()),
                 instant(() -> setLoaderPosition("down")),
                 waitMs(500),
                 drivePath("Intake flower", getFlower()),
                 waitMs(2000),
                 drivePath("Back out of flower", back()),
-                waitUntil(() -> !follower.isBusy()),
-                instant(() -> setLoaderPosition("up")),
+                instant(() -> setLoaderPosition("drive")),
                 drivePath("Back to shooting position", backShoot2()),
-                waitUntil(() -> !follower.isBusy()),
                 shoot("Final shot", SHOT_READY_TIMEOUT_MS, FINAL_SHOT_DURATION_MS),
                 instant(this::stopScoring),
-                drivePath("Park", park()),
-                waitUntil(() -> !follower.isBusy())
+                drivePath("Park", park())
         );
     }
 
@@ -235,12 +244,11 @@ public class redAudience extends OpMode {
         Constants.selectedTeam = alliance;
         Scheduler.reset();
         matchLoader.init(hardwareMap);
-        setLoaderPosition("up");
+        matchLoaderTarget = "stowed";
         intake.init(hardwareMap);
         turret.init(hardwareMap);
         // nectar.init(hardwareMap);
         intake.stop();
-        turret.moveLink("close");
         setFeeding(false);
         follower = Constants.create(hardwareMap);
         follower.setPose(start);
@@ -250,16 +258,20 @@ public class redAudience extends OpMode {
     @Override
     public void init_loop() {
         follower.localizer.update();
-        Pose fieldPose = follower.pose();
-        turret.aimAtGoal(fieldToAimFrame.compose(fieldPose), telemetry);
-        turret.trackHive(fieldPose, telemetry);
+        boolean audienceSide = targetsPhysicalAudienceSide();
+        turret.aimAtHive(start, audienceSide, telemetry);
+        turret.trackHive(follower.pose(), telemetry, audienceSide);
+        telemetry.addData("Auto start (in, deg)", "%.1f, %.1f, %.1f",
+                start.x(), start.y(), Math.toDegrees(start.heading()));
+        telemetry.addData("Hive target", "%s / %s", alliance, audienceSide ? "Audience" : "Scorer table");
         reportMatchLoader();
         telemetry.update();
     }
 
     @Override
     public void start() {
-        Constants.setTeleOpAimOrigin(aimOrigin);
+        setLoaderPosition("drive");
+        Constants.setTeleOpAutoAlliance(alliance);
         routine = autoRoutine();
         schedule(routine);
     }
@@ -269,22 +281,22 @@ public class redAudience extends OpMode {
         follower.update();
         Pose fieldPose = follower.pose();
         if (!scoringStopped) {
+            boolean audienceSide = targetsPhysicalAudienceSide();
             turret.setFlywheelVelocity(flywheelTargetTps());
-            turret.aimAtGoal(fieldToAimFrame.compose(fieldPose), telemetry);
+            turret.aimAtHive(fieldPose, audienceSide, telemetry);
             flywheelVelocity = turret.getFlywheelVelocity();
-            audienceConfirmed = turret.trackHive(fieldPose, telemetry);
+            hiveTargetConfirmed = turret.trackHive(fieldPose, telemetry, audienceSide);
         }
         Scheduler.execute();
         if (!scoringStopped) {
             boolean canFeed = shotRequested && canShootAtHive();
             if (shotRequested) {
-                // turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
                 telemetry.addData("Shot", canFeed ? "Feeding" : "Paused: shot conditions lost");
             }
             if (canFeed != feeding) {
                 setFeeding(canFeed);
-                RobotLog.ii(logTag, "Blocker %s during %s; audience confirmed=%s",
-                        canFeed ? "open" : "closed", stage, audienceConfirmed);
+                RobotLog.ii(logTag, "Blocker %s during %s; Hive target confirmed=%s",
+                        canFeed ? "open" : "closed", stage, hiveTargetConfirmed);
             }
             intake.setPowerGradual(intakeRunning || canFeed ? 1 : 0);
         }

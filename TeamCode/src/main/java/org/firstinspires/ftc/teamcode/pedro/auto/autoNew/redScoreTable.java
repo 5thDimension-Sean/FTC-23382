@@ -22,8 +22,6 @@ public class redScoreTable extends redAudience {
     private static final Pose RED_START = DEGREES.of(29.5, 132, 90);
     private static final long TIP_TIMEOUT_MS = 20000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
-    private static final long TURN_TIMEOUT_MS = 1500;
-    private static final double HEADING_TOLERANCE = Math.toRadians(8);
 
     private final Pose start;
     private final Pose flower;
@@ -46,7 +44,7 @@ public class redScoreTable extends redAudience {
         start = transform.compose(RED_START);
         flower = transform.compose(DEGREES.of(46.5, 112, 90));
         flowerControl = transform.compose(DEGREES.of(27.6036, 106.2041, 0));
-        pickup = transform.compose(DEGREES.of(46.5, 122, 90));
+        pickup = transform.compose(DEGREES.of(45, 122, 90));
         returnControl = transform.compose(DEGREES.of(47.7998, 91.8959, 0));
         parkingPose = transform.compose(DEGREES.of(7.7872, 120.7023, 90));
         timeoutParkingPose = transform.compose(DEGREES.of(7, 120, 90));
@@ -78,19 +76,9 @@ public class redScoreTable extends redAudience {
         return Paths.curve(start, timeoutParkControl, timeoutParkingPose).linear(start, timeoutParkingPose);
     }
 
-    private boolean atHeading(double heading) {
-        double error = Math.IEEEremainder(heading - follower.pose().heading(), 2 * Math.PI);
-        return Math.abs(error) <= HEADING_TOLERANCE;
-    }
-
-    private Command turnTo(String stage, double heading) {
-        return sequential(
-                instant(() -> {
-                    setStage(stage);
-                    follower.hold(follower.pose().withHeading(heading));
-                }),
-                race(waitUntil(() -> atHeading(heading)), waitMs(TURN_TIMEOUT_MS))
-        );
+    @Override
+    protected boolean targetsRedRouteAudienceSide() {
+        return false;
     }
 
     @Override
@@ -111,40 +99,35 @@ public class redScoreTable extends redAudience {
                     spinFlywheel = true;
                 }),
                 turnTo("Face Hive for first shot", shootingHeading),
-                shoot("First shot", SHOT_READY_TIMEOUT_MS, 1000),
+                shoot("First shot", SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
                 instant(() -> {
                     spinFlywheel = false;
                     startIntake();
                 }),
                 turnTo("Face initial path heading", start.heading()),
                 drivePath("Go to flower", goToFlower()),
-                waitUntil(() -> !follower.isBusy()),
                 instant(() -> setLoaderPosition("down")),
                 waitMs(500),
                 drivePath("Intake flower", getFlower()),
-                waitUntil(() -> !follower.isBusy()),
                 instant(() -> {
-                    setLoaderPosition("up");
+                    setLoaderPosition("drive");
                     spinFlywheel = true;
                 }),
                 drivePath("Back to shoot", backShoot()),
-                waitUntil(() -> !follower.isBusy()),
                 turnTo("Face Hive for final shot", shootingHeading),
-                shoot("Final shot", SHOT_READY_TIMEOUT_MS, 2000),
+                shoot("Final shot", SHOT_READY_TIMEOUT_MS, FINAL_SHOT_DURATION_MS),
                 instant(this::stopScoring),
                 turnTo("Face parking path heading", start.heading()),
-                drivePath("Park", park()),
-                waitUntil(() -> !follower.isBusy())
+                drivePath("Park", park())
         );
         Command parkingOnly = sequential(
                 instant(this::stopScoring),
-                drivePath("No tip detected: direct park", directPark()),
-                waitUntil(() -> !follower.isBusy())
+                drivePath("No tip detected: direct park", directPark())
         );
         return sequential(
-                instant(() -> setStage("Waiting for audience-side Hive")),
-                race(waitUntil(this::isAudienceConfirmed), waitMs(TIP_TIMEOUT_MS)),
-                conditional(this::isAudienceConfirmed, scoringRoute, parkingOnly)
+                instant(() -> setStage("Waiting for the shooting-side Hive")),
+                race(waitUntil(this::isHiveTargetConfirmed), waitMs(TIP_TIMEOUT_MS)),
+                conditional(this::isHiveTargetConfirmed, scoringRoute, parkingOnly)
         );
     }
 }
