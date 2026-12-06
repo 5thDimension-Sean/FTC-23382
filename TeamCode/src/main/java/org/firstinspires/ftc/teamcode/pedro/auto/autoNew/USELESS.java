@@ -44,7 +44,6 @@ public class USELESS extends OpMode {
     private final turret turret = new turret();
     private boolean intakeRunning;
     private boolean shotRequested;
-    private boolean shotFed;
     private boolean hiveTargetConfirmed;
     private double flywheelVelocity;
     private boolean feeding;
@@ -149,7 +148,6 @@ public class USELESS extends OpMode {
         turret.moveBlocker(feeding ? "open" : "close");
         intake.setFeederPower(feeding ? 1 : 0);
         this.feeding = feeding;
-        shotFed |= feeding;
     }
 
     protected boolean targetsRedRouteAudienceSide() {
@@ -168,10 +166,6 @@ public class USELESS extends OpMode {
         return turret.isHiveCellTipped(targetsPhysicalAudienceSide());
     }
 
-    protected final boolean lastShotFed() {
-        return shotFed;
-    }
-
     protected boolean canShootAtHive() {
         return isHiveTargetConfirmed();
     }
@@ -186,10 +180,7 @@ public class USELESS extends OpMode {
 
     protected final Command shoot(String name, long readyTimeoutMs, long feedDurationMs) {
         return sequential(
-                instant(() -> {
-                    setStage(name + " setup");
-                    shotFed = false;
-                }),
+                instant(() -> setStage(name + " setup")),
                 race(waitUntil(this::shotReady), waitMs(readyTimeoutMs)),
                 conditional(this::shotReady,
                         sequential(
