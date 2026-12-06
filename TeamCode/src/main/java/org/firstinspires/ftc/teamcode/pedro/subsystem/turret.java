@@ -169,7 +169,7 @@ public class turret {
     // goBILDA turret mount: 5-turn servo (1800 deg) driving the turret through this gear ratio.
     // If the turret still under-rotates, RAISE this; if it over-rotates, LOWER it.
     private static final double TURRET_GEAR_RATIO = 2.75;
-    private static final double TURRET_FREEDOM_DEG = 300.0; // total travel, centered on straight ahead
+    private static final double TURRET_FREEDOM_DEG = 340.0; // total travel, centered on straight ahead
     private static final double TURRET_DEGREES_PER_SERVO_UNIT = 1800.0 / TURRET_GEAR_RATIO;
     private static final double SERVO_HALF_RANGE = TURRET_FREEDOM_DEG / 2.0 / TURRET_DEGREES_PER_SERVO_UNIT;
     // Seconds of robot-rotation lead to cancel servo/loop lag.
