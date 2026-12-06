@@ -21,6 +21,7 @@ import static com.pedropathing.ivy.groups.Groups.sequential;
 public class redTwoTip extends USELESS {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     private static final Pose RED_START = DEGREES.of(31.5, 6.5, 180);
+    private static final long OTHER_SIDE_SHOT_MS = 2000;
 
     private final Pose start;
     private final Pose garden;
@@ -33,7 +34,9 @@ public class redTwoTip extends USELESS {
     private final Pose returnPose;
     private final Pose returnControl;
     private final Pose park;
+    private final double scorerShootingHeading;
     private boolean crossingToScorerSide;
+    private boolean shootingAtOtherSide;
 
     public redTwoTip() {
         this(Constants.colorRight, Pose.zero());
@@ -44,11 +47,12 @@ public class redTwoTip extends USELESS {
         start = transform.compose(RED_START);
         garden = transform.compose(DEGREES.of(10, 6.5, 180));
         backShootCheck = transform.compose(DEGREES.of(31.3389, 6.6793, -179.5186));
-        otherSide = transform.compose(DEGREES.of(29.5, 132, 270));
+        otherSide = transform.compose(DEGREES.of(29.5, 132, 90));
+        scorerShootingHeading = otherSide.heading() + Math.PI;
         otherSideControl = transform.compose(DEGREES.of(25.8309, 30.4209, 0));
         flower = transform.compose(DEGREES.of(46.5, 112, 90));
         flowerControl = transform.compose(DEGREES.of(33.8714, 115.1943, 0));
-        pickup = transform.compose(DEGREES.of(46.5, 134, 90));
+        pickup = transform.compose(DEGREES.of(46.3734, 125, 90));
         returnPose = transform.compose(DEGREES.of(29.5, 132, 90));
         returnControl = transform.compose(DEGREES.of(47.8, 91.9, 0));
         park = transform.compose(DEGREES.of(7, 120, 90));
@@ -95,12 +99,16 @@ public class redTwoTip extends USELESS {
 
     @Override
     protected boolean canShootAtHive() {
-        return super.canShootAtHive() && (targetsRedRouteAudienceSide() || atHeading(otherSide.heading()));
+        if (targetsRedRouteAudienceSide()) {
+            return super.canShootAtHive();
+        }
+        return atHeading(scorerShootingHeading) && (shootingAtOtherSide || super.canShootAtHive());
     }
 
     @Override
     protected Command autoRoutine() {
         return sequential(
+                shoot("Preload shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
                 instant(this::startIntake),
                 drivePath("Garden", garden()),
                 waitMs(750),
@@ -112,9 +120,11 @@ public class redTwoTip extends USELESS {
                         shoot("Audience shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS)),
                 instant(() -> crossingToScorerSide = true),
                 drivePath("Cross to scorer side", otherSide()),
-                conditional(this::lastShotFed,
-                        instant(() -> setStage("Already fed on audience side: skip shot")),
-                        shoot("Scorer-side fallback shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS)),
+                turnTo("Face Hive at other side", scorerShootingHeading),
+                instant(() -> shootingAtOtherSide = true),
+                shoot("Other-side shot", INITIAL_SHOT_READY_TIMEOUT_MS, OTHER_SIDE_SHOT_MS),
+                instant(() -> shootingAtOtherSide = false),
+                turnTo("Face flower path heading", otherSide.heading()),
                 drivePath("Go to flower", goToFlower()),
                 instant(() -> setLoaderPosition("down")),
                 waitMs(500),
@@ -127,7 +137,7 @@ public class redTwoTip extends USELESS {
                                 waitUntil(() -> !follower.isBusy()
                                         || (follower.parametricCompletion() > 0 && follower.completion() >= 0.5)),
                                 instant(() -> setLoaderPosition("drive")))),
-                turnTo("Face Hive for final shot", otherSide.heading()),
+                turnTo("Face Hive for final shot", scorerShootingHeading),
                 shoot("Final shot", INITIAL_SHOT_READY_TIMEOUT_MS, FINAL_SHOT_DURATION_MS),
                 instant(this::stopScoring),
                 turnTo("Face parking path heading", returnPose.heading()),

@@ -26,7 +26,7 @@ public class Constants {
     public static final Pose BLUE_FIELD_ROTATION = new Pose(2 * FIELD_CENTER_IN, 2 * FIELD_CENTER_IN, Math.PI);
     private static final double HIVE_CENTER_OFFSET_IN = 25.5 / 2;
     private static final double HIVE_CELL_OFFSET_IN = (18.84 + 12.04) / 2;
-    public static final double FLYWHEEL_TARGET_TPS = 1500;
+    public static final double FLYWHEEL_TARGET_TPS = 1400;
     public static final double CORNER_FLYWHEEL_TARGET_TPS = 1550;
     private static final double CORNER_ZONE_IN = 48;
     public static final double FLYWHEEL_MIN_FEED_TPS = 1400;
