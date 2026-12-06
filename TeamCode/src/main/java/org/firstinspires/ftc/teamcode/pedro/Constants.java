@@ -26,13 +26,13 @@ public class Constants {
     public static final Pose BLUE_FIELD_ROTATION = new Pose(2 * FIELD_CENTER_IN, 2 * FIELD_CENTER_IN, Math.PI);
     private static final double HIVE_CENTER_OFFSET_IN = 25.5 / 2;
     private static final double HIVE_CELL_OFFSET_IN = (18.84 + 12.04) / 2;
-    public static final double FLYWHEEL_TARGET_TPS = 1450;
-    public static final double FLYWHEEL_MIN_FEED_TPS = FLYWHEEL_TARGET_TPS - 25;
+    public static final double FLYWHEEL_TARGET_TPS = 1500;
+    public static final double FLYWHEEL_MIN_FEED_TPS = 1400;
     public static final double POLLEN_FLYWHEEL_TARGET_TPS = FLYWHEEL_TARGET_TPS - 100;
     public static final double TURRET_FLYWHEEL_KP = 8.0;
     public static final double TURRET_FLYWHEEL_KI = 0.3;
     public static final double TURRET_FLYWHEEL_KD = 2.0;
-    public static final double TURRET_FLYWHEEL_KF = 4;
+    public static final double TURRET_FLYWHEEL_KF = 14;
     // The Limelight's robot-space pose must be calibrated with the turret straight ahead.
     // Set false for a camera that is fixed to the chassis.
     public static final boolean LIMELIGHT_ROTATES_WITH_TURRET = true;

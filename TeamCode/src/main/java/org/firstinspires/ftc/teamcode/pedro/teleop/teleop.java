@@ -52,7 +52,7 @@ public class teleop extends OpMode {
     private boolean intakeRunning;
     private boolean blockerToggledOpen;
     private boolean feederEnabled;
-    // private long nectarMissingSinceNanos = -1;
+    private boolean feedingForward;
 
     @Override
     public void init() {
@@ -153,8 +153,11 @@ public class teleop extends OpMode {
         boolean blockerOpen = reversing || gamepad2.left_trigger_pressed
                 || (blockerToggledOpen && !gamepad2.left_bumper);
         turret.moveBlocker(blockerOpen ? "open" : "close");
-        double feederPower = reversing ? -FEEDER_POWER
-                : (feederEnabled && blockerOpen ? FEEDER_POWER : 0);
+        double flywheelVelocity = turret.getFlywheelVelocity();
+        boolean forwardRequested = !reversing && feederEnabled && blockerOpen;
+        feedingForward = forwardRequested
+                && (feedingForward || flywheelVelocity >= Constants.FLYWHEEL_MIN_FEED_TPS);
+        double feederPower = reversing ? -FEEDER_POWER : (feedingForward ? FEEDER_POWER : 0);
         intake.setFeederPower(feederPower);
         if (reversing) {
             intake.setPowerGradual(-1);
@@ -188,27 +191,13 @@ public class teleop extends OpMode {
         turret.setFlywheelVelocity(flywheelTarget);
         turret.trackHive(fieldPose, telemetry);
 
-        // long now = System.nanoTime();
-        // if (nectarDetected) {
-        //     nectarMissingSinceNanos = -1;
-        // } else if (nectarMissingSinceNanos < 0) {
-        //     nectarMissingSinceNanos = now;
-        // }
-        if (gamepad2.y) {
-            turret.moveLink("open");
-        } else if (gamepad2.a) {
-            turret.moveLink("close");
-        // } else {
-        //     boolean openLink = nectarMissingSinceNanos >= 0 && now - nectarMissingSinceNanos >= 350_000_000L;
-        //     turret.moveLink(openLink ? "open" : "close");
-        }
-
         telemetry.addData("Target Position(block)", turret.blocker.getPosition());
         telemetry.addData("Target Position(linkage)", turret.linkage.getPosition());
         telemetry.addData("Target Position(turret)", turret.turretServo.getPosition());
         telemetry.addData("Target Position(loaderLeft)", loader.loaderLeft.getPosition());
         telemetry.addData("Target Position(loaderRight)", loader.loaderRight.getPosition());
         telemetry.addData("Feeder power", feederPower);
+        telemetry.addData("Feeder waiting for flywheel", forwardRequested && !feedingForward);
         telemetry.addData("Intake running", intakeRunning);
         telemetry.addData("Outtake running", outtakeRunning);
         telemetry.addData("Intake current (A, last forward sample)", "L %.2f, R %.2f",
@@ -216,7 +205,7 @@ public class teleop extends OpMode {
         telemetry.addData("Jam recovery", clearingJam ? "Reversing" : "Idle");
         telemetry.addData("Turret flywheel on", flywheelTarget > 0);
         telemetry.addData("Flywheel target (ticks/s)", "%.1f", flywheelTarget);
-        telemetry.addData("Flywheel actual (ticks/s)", "%.1f", turret.getFlywheelVelocity());
+        telemetry.addData("Flywheel actual (ticks/s)", "%.1f", flywheelVelocity);
         telemetry.addData("Position reset", resetStatus);
         telemetry.addData("MegaTag2 last attempt", megaTag.lastDiagnostic());
         telemetry.addData("Pinpoint yaw rate (deg/s)", "%.3f", Math.toDegrees(follower.velocity().omega));

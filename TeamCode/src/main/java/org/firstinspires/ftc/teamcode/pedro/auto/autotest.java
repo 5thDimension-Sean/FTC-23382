@@ -13,7 +13,7 @@ import com.pedropathing.paths.Path;
 import com.pedropathing.ivy.Scheduler;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.groups.Groups.sequential;
-import static com.pedropathing.ivy.pedro.PedroCommands.follow;
+import static org.firstinspires.ftc.teamcode.pedro.auto.AutoDrive.follow;
 @Autonomous(name = "autoTestDONOTUSE", group = "Auto")
 public class autotest extends OpMode {
     private final loader matchLoader = new loader();

@@ -3,11 +3,14 @@ package org.firstinspires.ftc.teamcode.pedro.auto.autoNew;
 import com.pedropathing.api.Paths;
 import com.pedropathing.api.PoseFactory;
 import com.pedropathing.follower.Follower;
+import com.pedropathing.ivy.Command;
+import com.pedropathing.ivy.behaviors.EndCondition;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.auto.AutoDrive;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
 
 @Autonomous(name = "redDirectPark", group = "Auto", preselectTeleOp = "23382 Teleop")
@@ -19,6 +22,7 @@ public class redDirectPark extends OpMode {
     private final Pose park;
     private final loader matchLoader = new loader();
     private Follower follower;
+    private Command parkDrive;
 
     public redDirectPark() {
         this(Constants.colorRight, Pose.zero());
@@ -47,13 +51,15 @@ public class redDirectPark extends OpMode {
     public void start() {
         matchLoader.position("drive");
         Constants.setTeleOpAutoAlliance(alliance);
-        follower.follow(Paths.line(start, park).linear(start, park));
+        parkDrive = AutoDrive.follow(follower, Paths.line(start, park).linear(start, park));
+        parkDrive.start();
     }
 
     @Override
     public void loop() {
         follower.update();
-        if (!follower.isBusy()) {
+        if (parkDrive.done()) {
+            parkDrive.end(EndCondition.NATURALLY);
             requestOpModeStop();
         }
     }

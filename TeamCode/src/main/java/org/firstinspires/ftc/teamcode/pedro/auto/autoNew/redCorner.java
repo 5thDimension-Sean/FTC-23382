@@ -32,7 +32,7 @@ public class redCorner extends redAudience {
         garden = transform.compose(DEGREES.of(10, 6.5, 180));
         backShoot = transform.compose(DEGREES.of(31.5, 6.5, 180));
         flower = transform.compose(DEGREES.of(23, 46.5, 180));
-        pickup = transform.compose(DEGREES.of(16, 46.5, 180));
+        pickup = transform.compose(DEGREES.of(14.5, 46.5, 180));
         backShoot2 = transform.compose(DEGREES.of(31.8282, 6.3669, 180));
         park = transform.compose(DEGREES.of(7.4935, 99.9383, 270));
         parkControl = transform.compose(DEGREES.of(27.6036, 35.8024, 0));

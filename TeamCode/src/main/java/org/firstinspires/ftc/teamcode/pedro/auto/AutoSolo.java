@@ -33,7 +33,7 @@ public class AutoSolo extends OpMode {
     private static final double RECOVERY_HEADING_TOLERANCE_DEG = 20;
 
     private static final double SHOT_READY_SECONDS = 2.5;
-    private static final double OPENING_FEED_SECONDS = 2.0;
+    private static final double OPENING_FEED_SECONDS = 2.5;
 
     private static final class Segment {
         final String name;
@@ -66,6 +66,7 @@ public class AutoSolo extends OpMode {
     private final turret turret = new turret();
     // private final nectarSensors nectar = new nectarSensors();
     private final ElapsedTime shotTimer = new ElapsedTime();
+    private final ElapsedTime pathTimer = new ElapsedTime();
     private boolean openingShot;
     private String firstShotResult = "Pending";
     private boolean feedingWindowStarted;
@@ -82,6 +83,7 @@ public class AutoSolo extends OpMode {
     private int consecutiveReadyReads;
     private Segment[] route;
     private int segmentIndex;
+    private long pathTimeoutMs;
     private double pathProgress;
     private int pinpointFaultLoopTimeUs;
     private double pinpointFaultAtSeconds = Double.NaN;
@@ -101,7 +103,6 @@ public class AutoSolo extends OpMode {
         turret.init(hardwareMap);
         turretInitialized = true;
         turret.moveBlocker("close");
-        turret.moveLink("close");
         // nectar.init(hardwareMap);
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
         drivetrain = new Mecanum(hardwareMap, Constants.drivetrainConfig) {
@@ -170,7 +171,7 @@ public class AutoSolo extends OpMode {
         Pose wallExit = DEGREES.of(59.8558, 16.1866, 90);
         Pose farSide = DEGREES.of(60.198, 112.6206, 90);
         Pose flowerAlignment = DEGREES.of(46.9227, 112.5444, 90);
-        Pose flower = DEGREES.of(46.9428, 125.0324, 90);
+        Pose flower = DEGREES.of(45.4428, 125.0324, 90);
         Pose reverseFromFlower = DEGREES.of(46.7315, 110.9508, 89.1402);
         Pose shootingApproach = reverseFromFlower.withHeading(Math.toRadians(90));
         Pose secondShootingPosition = DEGREES.of(64.7865, 110.7695, 270);
@@ -196,6 +197,8 @@ public class AutoSolo extends OpMode {
         status = "Path " + (segmentIndex + 1) + "/" + route.length + ": " + segment.name;
         pathProgress = 0;
         follower.follow(segment.path);
+        pathTimeoutMs = AutoDrive.timeoutMs(segment.path);
+        pathTimer.reset();
     }
 
     @Override
@@ -257,7 +260,12 @@ public class AutoSolo extends OpMode {
         }
 
         pathProgress = follower.parametricCompletion();
-        if (!follower.following() && !follower.isBusy()) {
+        boolean pathComplete = !follower.following() && !follower.isBusy();
+        boolean timedOut = !pathComplete && pathTimer.milliseconds() >= pathTimeoutMs;
+        if (timedOut) {
+            AutoDrive.stopTimedOutPath(follower, route[segmentIndex].path, pathTimeoutMs);
+        }
+        if (pathComplete || timedOut) {
             if (segmentIndex == 0) {
                 intake.stop();
             }
@@ -286,7 +294,6 @@ public class AutoSolo extends OpMode {
             return;
         }
         if (feedingWindowStarted) {
-            // turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
             turret.moveBlocker("open");
             firstShotResult = "Feed commanded (blocker 0.17)";
             intake.setFeederPower(1);
@@ -301,7 +308,6 @@ public class AutoSolo extends OpMode {
     private void closeFeed() {
         intake.setFeederPower(0);
         turret.moveBlocker("close");
-        turret.moveLink("close");
     }
 
     private void advanceSegment() {

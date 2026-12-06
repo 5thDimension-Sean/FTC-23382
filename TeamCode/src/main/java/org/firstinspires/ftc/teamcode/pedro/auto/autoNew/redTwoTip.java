@@ -8,10 +8,12 @@ import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.auto.AutoDrive;
 
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.commands.Commands.waitUntil;
+import static com.pedropathing.ivy.groups.Groups.parallel;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 
 @Autonomous(name = "redTwoTip", group = "Auto", preselectTeleOp = "23382 Teleop")
@@ -43,7 +45,7 @@ public class redTwoTip extends redAudience {
         otherSideControl = transform.compose(DEGREES.of(33.6814, 40.0442, 0));
         flower = transform.compose(DEGREES.of(46.5, 112, 90));
         flowerControl = transform.compose(DEGREES.of(33.8714, 115.1943, 0));
-        pickup = transform.compose(DEGREES.of(46.5, 122, 90));
+        pickup = transform.compose(DEGREES.of(45, 122, 90));
         returnPose = transform.compose(DEGREES.of(29.5, 132, 90));
         returnControl = transform.compose(DEGREES.of(47.8, 91.9, 0));
         park = transform.compose(DEGREES.of(7, 120, 90));
@@ -90,38 +92,31 @@ public class redTwoTip extends redAudience {
 
     @Override
     protected Command autoRoutine() {
-        Path returnPath = backShoot2();
         return sequential(
                 shoot("First shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
                 instant(this::startIntake),
                 drivePath("Garden", garden()),
-                waitUntil(() -> !follower.isBusy()),
                 waitMs(750),
                 instant(() -> crossingToScorerSide = true),
                 drivePath("Cross to scorer side", otherSide()),
-                waitUntil(() -> !follower.isBusy()),
                 shoot("Second shot", INITIAL_SHOT_READY_TIMEOUT_MS, SHOT_DURATION_MS),
                 drivePath("Go to flower", goToFlower()),
-                waitUntil(() -> !follower.isBusy()),
                 instant(() -> setLoaderPosition("down")),
                 waitMs(500),
                 drivePath("Intake flower", getFlower()),
-                waitUntil(() -> !follower.isBusy()),
                 waitMs(2000),
-                instant(() -> {
-                    setStage("Back to shoot");
-                    follower.follow(returnPath);
-                }),
-                waitUntil(() -> !follower.isBusy()
-                        || (follower.parametricCompletion() > 0 && follower.completion() >= 0.5)),
-                instant(() -> setLoaderPosition("drive")),
-                waitUntil(() -> !follower.isBusy()),
+                instant(() -> setStage("Back to shoot")),
+                parallel(
+                        AutoDrive.follow(follower, backShoot2()),
+                        sequential(
+                                waitUntil(() -> !follower.isBusy()
+                                        || (follower.parametricCompletion() > 0 && follower.completion() >= 0.5)),
+                                instant(() -> setLoaderPosition("drive")))),
                 turnTo("Face Hive for final shot", otherSide.heading()),
                 shoot("Final shot", INITIAL_SHOT_READY_TIMEOUT_MS, FINAL_SHOT_DURATION_MS),
                 instant(this::stopScoring),
                 turnTo("Face parking path heading", returnPose.heading()),
-                drivePath("Park", park()),
-                waitUntil(() -> !follower.isBusy())
+                drivePath("Park", park())
         );
     }
 }

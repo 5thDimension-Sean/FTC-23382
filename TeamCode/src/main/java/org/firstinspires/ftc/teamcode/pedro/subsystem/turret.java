@@ -52,6 +52,7 @@ public class turret {
 
         linkage = hardwareMap.get(ServoImplEx.class, "linkage");
         linkage.setPwmRange(new PwmControl.PwmRange(500, 2500));
+        moveLink("open");
 
         turretServo = hardwareMap.get(ServoImplEx.class, "turretServo");
         turretServo.setPwmRange(new PwmControl.PwmRange(500, 2500));
