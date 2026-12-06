@@ -22,6 +22,7 @@ import static com.pedropathing.ivy.commands.Commands.conditional;
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.commands.Commands.waitUntil;
+import static com.pedropathing.ivy.groups.Groups.parallel;
 import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
@@ -34,8 +35,8 @@ public class RedSoloPathTest extends OpMode {
     private static final Pose WALL_PICKUP = DEGREES.of(8.9483, 6.4478, 180);
     private static final Pose FIRST_RETURN = DEGREES.of(56.2005, 12.3385, 90);
     private static final Pose FAR_SIDE = DEGREES.of(60.198, 112.6206, 90);
-    private static final Pose FLOWER_ALIGNMENT = DEGREES.of(46.9227, 112.5444, 90);
-    private static final Pose FLOWER = DEGREES.of(46.9438, 131.4674, 90);
+    private static final Pose FLOWER_ALIGNMENT = DEGREES.of(42.9689, 112.1140, 90);
+    private static final Pose FLOWER = DEGREES.of(42.9882, 133.2242, 90);
     private static final Pose FLOWER_EXIT = DEGREES.of(46.8453, 120.1040, 90);
     private static final Pose FINAL_SHOOTING_SPOT = DEGREES.of(63.4783, 132.7444, 270);
     private static final Pose PARK = DEGREES.of(6.0144, 110.7967, 270);
@@ -204,7 +205,29 @@ public class RedSoloPathTest extends OpMode {
         return sequential(
                 instant(() -> setStage(name)),
                 follow(follower, path),
-                waitUntil(() -> !follower.following() && !follower.isBusy())
+                waitUntil(this::pathSettled)
+        );
+    }
+
+    private boolean pathSettled() {
+        return !follower.following() && !follower.isBusy();
+    }
+
+    private Command driveToFinalShot() {
+        Path path = Paths.line(FLOWER_EXIT, FINAL_SHOOTING_SPOT)
+                .linear(FLOWER_EXIT, FINAL_SHOOTING_SPOT);
+        return sequential(
+                instant(() -> {
+                    setStage("Shooting pos 2");
+                    loaderLeft.setPosition(LOADER_DRIVE);
+                    follower.follow(path);
+                }),
+                parallel(
+                        sequential(waitUntil(this::pathSettled), waitMs(2000)),
+                        sequential(
+                                waitUntil(() -> pathSettled() || follower.completion() >= 0.5),
+                                shoot("Final shot (flower pickup)", FINAL_FEED_DURATION_MS))
+                )
         );
     }
 
@@ -244,13 +267,10 @@ public class RedSoloPathTest extends OpMode {
                         .with(Constants.foresightConfig.maxVelocityConstraint.at(FLOWER_APPROACH_SPEED_IN_PER_SEC))),
                 instant(() -> setStage("Collect at flower")),
                 waitMs(3000),
-                driveAndWait("Reverse from flower", Paths.line(FLOWER, FLOWER_EXIT).reverseTangent()),
+                // Back out diagonally without turning the loader into the flower.
+                driveAndWait("Reverse from flower", Paths.line(FLOWER, FLOWER_EXIT).constant(FLOWER)),
                 waitMs(200),
-                driveAndWait("Final shooting spot", Paths.line(FLOWER_EXIT, FINAL_SHOOTING_SPOT)
-                        .linear(FLOWER_EXIT, FINAL_SHOOTING_SPOT)),
-                instant(() -> loaderLeft.setPosition(LOADER_DRIVE)),
-                waitMs(2000),
-                shoot("Final shot (flower pickup)", FINAL_FEED_DURATION_MS),
+                driveToFinalShot(),
                 instant(this::stopScoring),
                 driveAndWait("Park", Paths.line(FINAL_SHOOTING_SPOT, PARK).linear(FINAL_SHOOTING_SPOT, PARK))
         );
