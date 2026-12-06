@@ -7,6 +7,7 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
+import com.pedropathing.paths.interpolator.Interpolator;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.PwmControl;
@@ -31,13 +32,16 @@ public class RedSoloPathTest extends OpMode {
     // Match Path 1's initial heading so the intake faces the side wall during INIT.
     private static final Pose START = DEGREES.of(55.8398, 7.047, 180);
     private static final Pose WALL_PICKUP = DEGREES.of(8.9483, 6.4478, 180);
-    private static final Pose FIRST_RETURN = DEGREES.of(55.9999, 8.3391, 90);
+    private static final Pose FIRST_RETURN = DEGREES.of(56.2005, 12.3385, 90);
     private static final Pose FAR_SIDE = DEGREES.of(60.198, 112.6206, 90);
     private static final Pose FLOWER_ALIGNMENT = DEGREES.of(46.9227, 112.5444, 90);
-    private static final Pose FLOWER = DEGREES.of(46.8422, 128.4629, 90);
+    private static final Pose FLOWER = DEGREES.of(46.9438, 131.4674, 90);
     private static final Pose FLOWER_EXIT = DEGREES.of(46.8453, 120.1040, 90);
     private static final Pose FINAL_SHOOTING_SPOT = DEGREES.of(63.4783, 132.7444, 270);
     private static final Pose PARK = DEGREES.of(6.0144, 110.7967, 270);
+    private static final double WALL_RETURN_TURN_START = 0.78;
+    private static final double FLOWER_APPROACH_SPEED_IN_PER_SEC = 18.0;
+    private static final double SECOND_SHOT_TARGET_TPS = 1475;
     private static final long INITIAL_SPINUP_MS = 1000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
     private static final long FEED_DURATION_MS = 2000;
@@ -57,6 +61,7 @@ public class RedSoloPathTest extends OpMode {
     private Command routine;
     private String stage = "INIT";
     private boolean targetAudience = true;
+    private boolean secondShotActive;
     private boolean hiveTargetConfirmed;
     private boolean intakeRunning;
     private boolean shotRequested;
@@ -104,7 +109,8 @@ public class RedSoloPathTest extends OpMode {
         follower.update();
         if (!scoringStopped) {
             Pose pose = follower.pose();
-            double flywheelTarget = Constants.flywheelTargetTps(pose);
+            double flywheelTarget = secondShotActive
+                    ? SECOND_SHOT_TARGET_TPS : Constants.flywheelTargetTps(pose);
             turret.setFlywheelVelocity(flywheelTarget);
             telemetry.addData("Flywheel target (ticks/s)", "%.0f", flywheelTarget);
             turret.aimAtHive(pose, targetAudience, telemetry);
@@ -212,10 +218,18 @@ public class RedSoloPathTest extends OpMode {
                 instant(() -> intakeRunning = true),
                 driveAndWait("Wall pickup", Paths.line(START, WALL_PICKUP).linear(START, WALL_PICKUP)),
                 waitMs(1500),
-                driveAndWait("First return", Paths.line(WALL_PICKUP, FIRST_RETURN).linear(WALL_PICKUP, FIRST_RETURN)),
+                // Keep the chassis square to the wall until it has room to turn.
+                driveAndWait("First return", Paths.line(WALL_PICKUP, FIRST_RETURN)
+                        .heading(Interpolator.piecewise()
+                                .until(WALL_RETURN_TURN_START, Interpolator.constant(WALL_PICKUP))
+                                .until(1.0, Interpolator.linear(WALL_PICKUP, FIRST_RETURN)))),
+                instant(() -> secondShotActive = true),
                 waitMs(2000),
                 shoot("Second shot (wall pickup)", FEED_DURATION_MS),
-                instant(() -> targetAudience = false),
+                instant(() -> {
+                    secondShotActive = false;
+                    targetAudience = false;
+                }),
                 driveAndWait("Switch sides", Paths.line(FIRST_RETURN, FAR_SIDE).linear(FIRST_RETURN, FAR_SIDE)),
                 waitMs(500),
                 driveAndWait("Align with flower",
@@ -225,7 +239,9 @@ public class RedSoloPathTest extends OpMode {
                     loaderLeft.setPosition(LOADER_DOWN);
                 }),
                 waitMs(1000),
-                driveAndWait("Intake flower", Paths.line(FLOWER_ALIGNMENT, FLOWER).linear(FLOWER_ALIGNMENT, FLOWER)),
+                driveAndWait("Intake flower", Paths.line(FLOWER_ALIGNMENT, FLOWER)
+                        .linear(FLOWER_ALIGNMENT, FLOWER)
+                        .with(Constants.foresightConfig.maxVelocityConstraint.at(FLOWER_APPROACH_SPEED_IN_PER_SEC))),
                 instant(() -> setStage("Collect at flower")),
                 waitMs(3000),
                 driveAndWait("Reverse from flower", Paths.line(FLOWER, FLOWER_EXIT).reverseTangent()),
