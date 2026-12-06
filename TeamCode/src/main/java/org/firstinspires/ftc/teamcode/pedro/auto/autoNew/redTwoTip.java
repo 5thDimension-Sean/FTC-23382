@@ -17,7 +17,7 @@ import static com.pedropathing.ivy.groups.Groups.sequential;
 @Autonomous(name = "redTwoTip", group = "Auto", preselectTeleOp = "23382 Teleop")
 public class redTwoTip extends redAudience {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
-    private static final Pose RED_START = DEGREES.of(31.5, 6.5, 90);
+    private static final Pose RED_START = DEGREES.of(31.5, 6.5, 180);
 
     private final Pose start;
     private final Pose garden;
@@ -79,13 +79,13 @@ public class redTwoTip extends redAudience {
     }
 
     @Override
-    protected boolean targetsAudienceSide() {
+    protected boolean targetsRedRouteAudienceSide() {
         return !crossingToScorerSide;
     }
 
     @Override
     protected boolean canShootAtHive() {
-        return super.canShootAtHive() && (targetsAudienceSide() || atHeading(otherSide.heading()));
+        return super.canShootAtHive() && (targetsRedRouteAudienceSide() || atHeading(otherSide.heading()));
     }
 
     @Override
@@ -114,7 +114,7 @@ public class redTwoTip extends redAudience {
                 }),
                 waitUntil(() -> !follower.isBusy()
                         || (follower.parametricCompletion() > 0 && follower.completion() >= 0.5)),
-                instant(() -> setLoaderPosition("up")),
+                instant(() -> setLoaderPosition("drive")),
                 waitUntil(() -> !follower.isBusy()),
                 turnTo("Face Hive for final shot", otherSide.heading()),
                 shoot("Final shot", INITIAL_SHOT_READY_TIMEOUT_MS, FINAL_SHOT_DURATION_MS),

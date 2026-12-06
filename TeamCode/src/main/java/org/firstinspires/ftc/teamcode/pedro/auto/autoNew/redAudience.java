@@ -25,7 +25,6 @@ import static com.pedropathing.ivy.commands.Commands.waitUntil;
 import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
-import static org.firstinspires.ftc.teamcode.pedro.subsystem.turret.RED_HIVE_LATERAL_OFFSET_IN;
 
 
 public class redAudience extends OpMode {
@@ -53,8 +52,6 @@ public class redAudience extends OpMode {
     private final String alliance;
     private final String logTag;
     private final Pose start;
-    private final Pose aimOrigin;
-    private final Pose fieldToAimFrame;
     private final Pose garden;
     private final Pose backShoot;
     private final Pose goToFlower;
@@ -74,7 +71,6 @@ public class redAudience extends OpMode {
 
     protected redAudience(String alliance, Pose fieldTransform, Pose redStart) {
         this.alliance = alliance;
-        boolean blue = Constants.colorLeft.equals(alliance);
         logTag = getClass().getSimpleName();
         PoseFactory degrees = PoseFactory.degrees();
         start = fieldTransform.compose(redStart);
@@ -87,11 +83,6 @@ public class redAudience extends OpMode {
         park = fieldTransform.compose(degrees.of(8, 100, 270));
         parkControl1 = fieldTransform.compose(degrees.of(27.6, 35.8, 0));
 
-        Pose rotatedAimOrigin = fieldTransform.compose(Constants.RED_HIVE_AIM_ORIGIN);
-        // Blue aims at local Y = 0, so shift its aim origin to preserve the rotated field target.
-        aimOrigin = blue ? rotatedAimOrigin.compose(new Pose(0, RED_HIVE_LATERAL_OFFSET_IN))
-                : rotatedAimOrigin;
-        fieldToAimFrame = aimOrigin.invert();
     }
 
     public Path garden() {
@@ -148,12 +139,16 @@ public class redAudience extends OpMode {
 
     private void setFeeding(boolean feeding) {
         turret.moveBlocker(feeding ? "open" : "close");
-        intake.setKickersEnabled(feeding);
+        intake.setFeederPower(feeding ? 1 : 0);
         this.feeding = feeding;
     }
 
-    protected boolean targetsAudienceSide() {
+    protected boolean targetsRedRouteAudienceSide() {
         return true;
+    }
+
+    private boolean targetsPhysicalAudienceSide() {
+        return targetsRedRouteAudienceSide() != Constants.colorLeft.equals(alliance);
     }
 
     protected final boolean isHiveTargetConfirmed() {
@@ -241,7 +236,7 @@ public class redAudience extends OpMode {
                 waitMs(2000),
                 drivePath("Back out of flower", back()),
                 waitUntil(() -> !follower.isBusy()),
-                instant(() -> setLoaderPosition("up")),
+                instant(() -> setLoaderPosition("drive")),
                 drivePath("Back to shooting position", backShoot2()),
                 waitUntil(() -> !follower.isBusy()),
                 shoot("Final shot", SHOT_READY_TIMEOUT_MS, FINAL_SHOT_DURATION_MS),
@@ -256,7 +251,7 @@ public class redAudience extends OpMode {
         Constants.selectedTeam = alliance;
         Scheduler.reset();
         matchLoader.init(hardwareMap);
-        setLoaderPosition("up");
+        matchLoaderTarget = "stowed";
         intake.init(hardwareMap);
         turret.init(hardwareMap);
         // nectar.init(hardwareMap);
@@ -271,16 +266,20 @@ public class redAudience extends OpMode {
     @Override
     public void init_loop() {
         follower.localizer.update();
-        Pose fieldPose = follower.pose();
-        turret.aimAtGoal(fieldToAimFrame.compose(fieldPose), telemetry);
-        turret.trackHive(fieldPose, telemetry, targetsAudienceSide());
+        boolean audienceSide = targetsPhysicalAudienceSide();
+        turret.aimAtHive(start, audienceSide, telemetry);
+        turret.trackHive(follower.pose(), telemetry, audienceSide);
+        telemetry.addData("Auto start (in, deg)", "%.1f, %.1f, %.1f",
+                start.x(), start.y(), Math.toDegrees(start.heading()));
+        telemetry.addData("Hive target", "%s / %s", alliance, audienceSide ? "Audience" : "Scorer table");
         reportMatchLoader();
         telemetry.update();
     }
 
     @Override
     public void start() {
-        Constants.setTeleOpAimOrigin(aimOrigin);
+        setLoaderPosition("drive");
+        Constants.setTeleOpAutoAlliance(alliance);
         routine = autoRoutine();
         schedule(routine);
     }
@@ -290,10 +289,11 @@ public class redAudience extends OpMode {
         follower.update();
         Pose fieldPose = follower.pose();
         if (!scoringStopped) {
+            boolean audienceSide = targetsPhysicalAudienceSide();
             turret.setFlywheelVelocity(flywheelTargetTps());
-            turret.aimAtGoal(fieldToAimFrame.compose(fieldPose), telemetry);
+            turret.aimAtHive(fieldPose, audienceSide, telemetry);
             flywheelVelocity = turret.getFlywheelVelocity();
-            hiveTargetConfirmed = turret.trackHive(fieldPose, telemetry, targetsAudienceSide());
+            hiveTargetConfirmed = turret.trackHive(fieldPose, telemetry, audienceSide);
         }
         Scheduler.execute();
         if (!scoringStopped) {

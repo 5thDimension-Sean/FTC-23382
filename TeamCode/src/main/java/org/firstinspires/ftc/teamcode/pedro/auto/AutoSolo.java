@@ -69,7 +69,6 @@ public class AutoSolo extends OpMode {
     private boolean openingShot;
     private String firstShotResult = "Pending";
     private boolean feedingWindowStarted;
-    private final Pose fieldToAimFrame = Constants.RED_HIVE_AIM_ORIGIN.invert();
     private boolean intakeInitialized;
     private boolean turretInitialized;
     private final ElapsedTime recoveryTime = new ElapsedTime();
@@ -93,8 +92,9 @@ public class AutoSolo extends OpMode {
 
     @Override
     public void init() {
+        loader.init(hardwareMap);
         Constants.selectedTeam = Constants.colorRight;
-        Constants.setTeleOpAimOrigin(null);
+        Constants.setTeleOpAutoAlliance(null);
         intake.init(hardwareMap);
         intakeInitialized = true;
         intake.stop();
@@ -103,8 +103,6 @@ public class AutoSolo extends OpMode {
         turret.moveBlocker("close");
         turret.moveLink("close");
         // nectar.init(hardwareMap);
-        loader.init(hardwareMap);
-        loader.position("up");
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
         drivetrain = new Mecanum(hardwareMap, Constants.drivetrainConfig) {
             @Override
@@ -132,6 +130,7 @@ public class AutoSolo extends OpMode {
     public void init_loop() {
         localizer.sample();
         initializeStartPose();
+        turret.aimAtHive(START, true, telemetry);
         showTelemetry();
     }
 
@@ -154,8 +153,9 @@ public class AutoSolo extends OpMode {
             status = "Drive disabled: No valid INIT pose";
             return;
         }
+        loader.position("drive");
         lastReadyPose = follower.pose();
-        Constants.setTeleOpAimOrigin(Constants.RED_HIVE_AIM_ORIGIN);
+        Constants.setTeleOpAutoAlliance(Constants.colorRight);
         route = buildRoute();
         segmentIndex = 0;
         running = true;
@@ -204,7 +204,7 @@ public class AutoSolo extends OpMode {
             updatePath();
             if (running && recoveryStartStatus == null) {
                 if (openingShot) {
-                    turret.aimAtGoal(fieldToAimFrame.compose(follower.pose()), telemetry);
+                    turret.aimAtHive(follower.pose(), true, telemetry);
                     turret.setFlywheelVelocity(Constants.FLYWHEEL_TARGET_TPS);
                     updateOpeningShot(turret.getFlywheelVelocity());
                 } else if (segmentIndex == 0) {
@@ -289,7 +289,7 @@ public class AutoSolo extends OpMode {
             // turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
             turret.moveBlocker("open");
             firstShotResult = "Feed commanded (blocker 0.17)";
-            intake.setKickersEnabled(true);
+            intake.setFeederPower(1);
             intake.setPowerGradual(1.0);
             telemetry.addData("Shot", "Feeding");
         } else {
@@ -299,7 +299,7 @@ public class AutoSolo extends OpMode {
     }
 
     private void closeFeed() {
-        intake.setKickersEnabled(false);
+        intake.setFeederPower(0);
         turret.moveBlocker("close");
         turret.moveLink("close");
     }

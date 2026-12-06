@@ -77,6 +77,11 @@ public class redScoreTable extends redAudience {
     }
 
     @Override
+    protected boolean targetsRedRouteAudienceSide() {
+        return false;
+    }
+
+    @Override
     protected boolean canShootAtHive() {
         return tipDetected && atHeading(shootingHeading);
     }
@@ -107,7 +112,7 @@ public class redScoreTable extends redAudience {
                 drivePath("Intake flower", getFlower()),
                 waitUntil(() -> !follower.isBusy()),
                 instant(() -> {
-                    setLoaderPosition("up");
+                    setLoaderPosition("drive");
                     spinFlywheel = true;
                 }),
                 drivePath("Back to shoot", backShoot()),
@@ -125,7 +130,7 @@ public class redScoreTable extends redAudience {
                 waitUntil(() -> !follower.isBusy())
         );
         return sequential(
-                instant(() -> setStage("Waiting for audience-side Hive")),
+                instant(() -> setStage("Waiting for the shooting-side Hive")),
                 race(waitUntil(this::isHiveTargetConfirmed), waitMs(TIP_TIMEOUT_MS)),
                 conditional(this::isHiveTargetConfirmed, scoringRoute, parkingOnly)
         );

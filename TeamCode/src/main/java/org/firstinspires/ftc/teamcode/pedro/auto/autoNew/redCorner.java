@@ -11,7 +11,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 @Autonomous(name = "redCorner", group = "Auto", preselectTeleOp = "23382 Teleop")
 public class redCorner extends redAudience {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
-    private static final Pose RED_START = DEGREES.of(31.5, 6.5, 90);
+    private static final Pose RED_START = DEGREES.of(31.5, 6.5, 180);
 
     private final Pose start;
     private final Pose garden;

@@ -8,8 +8,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
-
-import static org.firstinspires.ftc.teamcode.pedro.subsystem.turret.RED_HIVE_LATERAL_OFFSET_IN;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
 
 @Autonomous(name = "redDirectPark", group = "Auto", preselectTeleOp = "23382 Teleop")
 public class redDirectPark extends OpMode {
@@ -18,7 +17,7 @@ public class redDirectPark extends OpMode {
     private final String alliance;
     private final Pose start;
     private final Pose park;
-    private final Pose aimOrigin;
+    private final loader matchLoader = new loader();
     private Follower follower;
 
     public redDirectPark() {
@@ -29,23 +28,25 @@ public class redDirectPark extends OpMode {
         this.alliance = alliance;
         start = transform.compose(DEGREES.of(7, 134.5, 90));
         park = transform.compose(DEGREES.of(7, 120, 90));
-        Pose rotatedAimOrigin = transform.compose(Constants.RED_HIVE_AIM_ORIGIN);
-        aimOrigin = Constants.colorLeft.equals(alliance)
-                ? rotatedAimOrigin.compose(new Pose(0, RED_HIVE_LATERAL_OFFSET_IN))
-                : rotatedAimOrigin;
     }
 
     @Override
     public void init() {
+        matchLoader.init(hardwareMap);
         Constants.selectedTeam = alliance;
         follower = Constants.create(hardwareMap);
         follower.setPose(start);
         follower.update();
+        telemetry.addData("Alliance", alliance);
+        telemetry.addData("Auto start (in, deg)", "%.1f, %.1f, %.1f",
+                start.x(), start.y(), Math.toDegrees(start.heading()));
+        telemetry.update();
     }
 
     @Override
     public void start() {
-        Constants.setTeleOpAimOrigin(aimOrigin);
+        matchLoader.position("drive");
+        Constants.setTeleOpAutoAlliance(alliance);
         follower.follow(Paths.line(start, park).linear(start, park));
     }
 

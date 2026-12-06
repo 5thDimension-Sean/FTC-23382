@@ -19,7 +19,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 public class turret {
-    public static final double RED_HIVE_LATERAL_OFFSET_IN = -25.5;
+    private static final double RED_HIVE_LATERAL_OFFSET_IN = -25.5;
     private DcMotorEx flywheel;
     public ServoImplEx linkage;
     public ServoImplEx turretServo;
@@ -61,10 +61,15 @@ public class turret {
         blocker.setPwmRange(new PwmControl.PwmRange(500, 2500));
 
 
-        flywheel = hardwareMap.get(DcMotorEx.class, "turret");
-        flywheel.setPower(0);
+        initFlywheel(hardwareMap.get(DcMotorEx.class, "turret"));
+    }
+
+    void initFlywheel(DcMotorEx motor) {
+        flywheel = motor;
+        stopFlywheel();
         flywheel.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        flywheel.setVelocityPIDFCoefficients(7, 0.3, 2.0, 12.0);
+        flywheel.setVelocityPIDFCoefficients(Constants.TURRET_FLYWHEEL_KP, Constants.TURRET_FLYWHEEL_KI,
+                Constants.TURRET_FLYWHEEL_KD, Constants.TURRET_FLYWHEEL_KF);
     }
 
     /** Reports the upright Hive cell and returns true when the audience side is confirmed upright. */
@@ -162,8 +167,16 @@ public class turret {
      */
     public void aimAtGoal(Pose pose, Telemetry telemetry) {
         // Start facing the Hive on the blue line. The red Hive is 25.5 inches to the right.
-        double goalX = 48.0; // Inches forward from the start
-        double goalY = Constants.isBlue() ? 0.0 : RED_HIVE_LATERAL_OFFSET_IN;
+        aimAtPoint(pose, 48.0, Constants.isBlue() ? 0.0 : RED_HIVE_LATERAL_OFFSET_IN, telemetry);
+    }
+
+    public void aimAtHive(Pose fieldPose, boolean audienceSide, Telemetry telemetry) {
+        Pose target = Constants.hiveCellTarget(audienceSide);
+        Pose pivot = fieldPose.compose(new Pose(Constants.TURRET_PIVOT_FORWARD_IN, Constants.TURRET_PIVOT_LEFT_IN));
+        aimAtPoint(pivot, target.x(), target.y(), telemetry);
+    }
+
+    private void aimAtPoint(Pose pose, double goalX, double goalY, Telemetry telemetry) {
         double fieldBearing = Math.atan2(goalY - pose.y(), goalX - pose.x());
         double heading = pose.heading();
 
@@ -223,6 +236,16 @@ public class turret {
             rampedTarget = Math.min(ticksPerSecond, rampedTarget + FLYWHEEL_RAMP_TPS2 * dt);
         }
         flywheel.setVelocity(rampedTarget);
+    }
+
+    void stopFlywheel() {
+        flywheel.setPower(0);
+        rampedTarget = 0;
+        lastFlywheelNanos = System.nanoTime();
+    }
+
+    double flywheelSetpointTps() {
+        return rampedTarget;
     }
 
     // Max upward setpoint change in ticks/s per second. Lower = gentler spin-up, slower to reach speed.

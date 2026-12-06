@@ -61,6 +61,7 @@ public class FarRed extends OpMode {
     }
     @Override
     public void start() {
+        Constants.setTeleOpAutoAlliance(Constants.colorRight);
         routine = autoRoutine();
         schedule(routine);
     }

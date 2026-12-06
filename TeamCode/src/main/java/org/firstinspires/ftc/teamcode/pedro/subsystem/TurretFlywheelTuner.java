@@ -6,10 +6,14 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
+import org.firstinspires.ftc.teamcode.pedro.Constants;
+
 @TeleOp(name = "Turret Flywheel PIDF Tuner", group = "Calibration")
 public class TurretFlywheelTuner extends OpMode {
     private final String[] gainNames = {"P", "I", "D", "F"};
-    private final double[] gains = {12.5, 1.0, 0.0, 14.5};
+    private final double[] gains = {Constants.TURRET_FLYWHEEL_KP, Constants.TURRET_FLYWHEEL_KI,
+            Constants.TURRET_FLYWHEEL_KD, Constants.TURRET_FLYWHEEL_KF};
+    private final turret flywheelControl = new turret();
     private DcMotorEx flywheel;
     private DcMotor.RunMode previousMode;
     private PIDFCoefficients previousGains;
@@ -24,9 +28,7 @@ public class TurretFlywheelTuner extends OpMode {
         flywheel = hardwareMap.get(DcMotorEx.class, "turret");
         previousMode = flywheel.getMode();
         previousGains = flywheel.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
-        flywheel.setPower(0);
-        flywheel.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        applyGains();
+        flywheelControl.initFlywheel(flywheel);
         telemetry.addData("Flywheel motor", "turret");
         telemetry.update();
     }
@@ -59,14 +61,14 @@ public class TurretFlywheelTuner extends OpMode {
 
         double target = 0;
         if (gamepad1.right_bumper) {
-            target = 1700.0 * gamepad1.right_trigger;
+            target = Constants.FLYWHEEL_TARGET_TPS * gamepad1.right_trigger;
         }
         if (target > 0) {
-            flywheel.setVelocity(target);
+            flywheelControl.setFlywheelVelocity(target);
         } else {
-            flywheel.setPower(0);
+            flywheelControl.stopFlywheel();
         }
-        double measured = flywheel.getVelocity();
+        double measured = flywheelControl.getFlywheelVelocity();
         telemetry.addLine("Hold RB and squeeze RT to run. Release either to stop.");
         telemetry.addLine("D-pad left/right selects gain, up/down adjusts. Hold LB for larger steps.");
         telemetry.addData("Selected gain", gainNames[selectedGain]);
@@ -75,8 +77,11 @@ public class TurretFlywheelTuner extends OpMode {
         telemetry.addData("TURRET_FLYWHEEL_KD", gains[2]);
         telemetry.addData("TURRET_FLYWHEEL_KF", gains[3]);
         telemetry.addData("Target (ticks/s)", "%.1f", target);
+        telemetry.addData("Ramped setpoint (ticks/s)", "%.1f", flywheelControl.flywheelSetpointTps());
         telemetry.addData("Measured (ticks/s)", "%.1f", measured);
         telemetry.addData("Error (ticks/s)", "%.1f", target - measured);
+        telemetry.addData("Match feed threshold (ticks/s)", "%.1f", Constants.FLYWHEEL_MIN_FEED_TPS);
+        telemetry.addData("Flywheel at feed speed", target > 0 && measured >= Constants.FLYWHEEL_MIN_FEED_TPS);
         telemetry.update();
     }
 
@@ -87,7 +92,7 @@ public class TurretFlywheelTuner extends OpMode {
     @Override
     public void stop() {
         if (flywheel != null) {
-            flywheel.setPower(0);
+            flywheelControl.stopFlywheel();
             if (previousGains != null) {
                 flywheel.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, previousGains);
             }

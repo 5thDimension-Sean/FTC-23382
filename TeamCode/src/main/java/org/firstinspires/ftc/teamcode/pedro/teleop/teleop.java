@@ -7,7 +7,6 @@ import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.CRServo;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.MegaTagPositionReset;
@@ -22,8 +21,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import static org.firstinspires.ftc.teamcode.pedro.subsystem.turret.RED_HIVE_LATERAL_OFFSET_IN;
-
 @TeleOp(name = "23382 Teleop")
 public class teleop extends OpMode {
 
@@ -33,11 +30,11 @@ public class teleop extends OpMode {
     private static final int[] RESET_SWEEP_DEGREES = {0, 30, 60, 90, 120, 90, 60, 30,
             0, -30, -60, -90, -120, -90, -60, -30};
 
-    private CRServo servoFeeder;
+    private boolean turretInitialized;
     private Follower follower;
     private GoBildaPinpointDriver pinpoint;
-    private Pose fieldToAimFrame;
-    private boolean fieldAimOriginKnown;
+    private Pose fieldToLocalAimFrame;
+    private boolean fieldPoseKnown;
     private MegaTagPositionReset megaTag;
     private ExecutorService visionWorker;
     private Future<Pose> resetMeasurement;
@@ -59,18 +56,21 @@ public class teleop extends OpMode {
 
     @Override
     public void init() {
+        String autoAlliance = Constants.getTeleOpAutoAlliance();
+        fieldPoseKnown = autoAlliance != null;
+        if (fieldPoseKnown) {
+            Constants.selectedTeam = autoAlliance;
+        }
+        loader.init(hardwareMap);
         follower = Constants.createForTeleOp(hardwareMap);
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
-        intake.initMotors(hardwareMap);
+        intake.init(hardwareMap);
         turret.init(hardwareMap);
+        turretInitialized = true;
         megaTag = new MegaTagPositionReset(hardwareMap.get(Limelight3A.class, "limelight"));
         visionWorker = Executors.newSingleThreadExecutor();
-        loader.init(hardwareMap);
         // nectar.init(hardwareMap);
-        loader.position("up");
         turret.moveBlocker("close");
-        servoFeeder = hardwareMap.get(CRServo.class, "servoFeeder");
-        servoFeeder.setPower(0);
     }
 
     @Override
@@ -82,6 +82,7 @@ public class teleop extends OpMode {
         }
 
         telemetry.addData("Team selection", Constants.selectedTeam);
+        telemetry.addData("Pose source", fieldPoseKnown ? "Auto field pose" : "Standalone");
         follower.localizer.update();
         if (gamepad1.dpadUpWasPressed()
                 && pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY) {
@@ -99,14 +100,11 @@ public class teleop extends OpMode {
 
     @Override
     public void start() {
+        loader.position("drive");
         gamepad1.resetEdgeDetection();
         follower.localizer.update();
-        Pose aimOrigin = Constants.consumeTeleOpAimOrigin();
-        fieldAimOriginKnown = aimOrigin != null;
-        if (aimOrigin == null) {
-            aimOrigin = follower.pose();
-        }
-        fieldToAimFrame = aimOrigin.invert();
+        fieldToLocalAimFrame = follower.pose().invert();
+        Constants.setTeleOpAutoAlliance(null);
     }
 
     @Override
@@ -120,7 +118,7 @@ public class teleop extends OpMode {
         if (gamepad1.leftBumperWasPressed()) {
             loaderPresses++;
             if (loaderPresses % 2 == 0) {
-                loader.position("up");
+                loader.position("drive");
             } else {
                 loader.position("down");
             }
@@ -150,13 +148,15 @@ public class teleop extends OpMode {
                 }
             }
         }
-        boolean blockerOpen = outtakeRunning || gamepad2.left_trigger_pressed
+        boolean clearingJam = intake.reverseForJam(intakeRunning && !outtakeRunning);
+        boolean reversing = outtakeRunning || clearingJam;
+        boolean blockerOpen = reversing || gamepad2.left_trigger_pressed
                 || (blockerToggledOpen && !gamepad2.left_bumper);
         turret.moveBlocker(blockerOpen ? "open" : "close");
-        double feederPower = outtakeRunning ? -FEEDER_POWER
+        double feederPower = reversing ? -FEEDER_POWER
                 : (feederEnabled && blockerOpen ? FEEDER_POWER : 0);
-        servoFeeder.setPower(feederPower);
-        if (outtakeRunning) {
+        intake.setFeederPower(feederPower);
+        if (reversing) {
             intake.setPowerGradual(-1);
         } else if (intakeRunning) {
             intake.setPowerGradual(1);
@@ -164,7 +164,7 @@ public class teleop extends OpMode {
             intake.setPowerGradual(0);
         }
 
-        double flywheelTarget = intakeRunning ? Constants.FLYWHEEL_TARGET_TPS : 0;
+        double flywheelTarget = intakeRunning || outtakeRunning ? Constants.FLYWHEEL_TARGET_TPS : 0;
         // boolean nectarDetected = nectar.nectarPresent(telemetry);
         // if (intakeRunning && !nectarDetected) {
         //     flywheelTarget = Constants.POLLEN_FLYWHEEL_TARGET_TPS;
@@ -179,8 +179,10 @@ public class teleop extends OpMode {
         } else if (!outtakeRunning) {
             if (manualTurret) {
                 turret.moveTurretManual(gamepad2.b ? 1 : 0);
+            } else if (fieldPoseKnown) {
+                turret.aimAtHive(fieldPose, fieldPose.y() <= Constants.FIELD_CENTER_IN, telemetry);
             } else {
-                turret.aimAtGoal(fieldToAimFrame.compose(fieldPose), telemetry);
+                turret.aimAtGoal(fieldToLocalAimFrame.compose(fieldPose), telemetry);
             }
         }
         turret.setFlywheelVelocity(flywheelTarget);
@@ -209,7 +211,10 @@ public class teleop extends OpMode {
         telemetry.addData("Feeder power", feederPower);
         telemetry.addData("Intake running", intakeRunning);
         telemetry.addData("Outtake running", outtakeRunning);
-        telemetry.addData("Turret flywheel on", intakeRunning);
+        telemetry.addData("Intake current (A, last forward sample)", "L %.2f, R %.2f",
+                intake.leftCurrentAmps(), intake.rightCurrentAmps());
+        telemetry.addData("Jam recovery", clearingJam ? "Reversing" : "Idle");
+        telemetry.addData("Turret flywheel on", flywheelTarget > 0);
         telemetry.addData("Flywheel target (ticks/s)", "%.1f", flywheelTarget);
         telemetry.addData("Flywheel actual (ticks/s)", "%.1f", turret.getFlywheelVelocity());
         telemetry.addData("Position reset", resetStatus);
@@ -251,15 +256,7 @@ public class teleop extends OpMode {
                     if (measured != null) {
                         current = new Pose(measured.x(), measured.y(), current.heading());
                         follower.setPose(current);
-                        if (!fieldAimOriginKnown) {
-                            Pose aimOrigin = Constants.RED_HIVE_AIM_ORIGIN;
-                            if (Constants.isBlue()) {
-                                aimOrigin = new Pose(144, 144, Math.PI).compose(aimOrigin)
-                                        .compose(new Pose(0, RED_HIVE_LATERAL_OFFSET_IN));
-                            }
-                            fieldToAimFrame = aimOrigin.invert();
-                            fieldAimOriginKnown = true;
-                        }
+                        fieldPoseKnown = true;
                         resetStatus = String.format(java.util.Locale.US, "Applied at (%.1f, %.1f)", current.x(), current.y());
                         resetRequested = false;
                         resetStartPose = null;
@@ -314,9 +311,10 @@ public class teleop extends OpMode {
         if (visionWorker != null) {
             visionWorker.shutdownNow();
         }
-        if (servoFeeder != null) {
-            servoFeeder.setPower(0);
+        intake.stop();
+        if (turretInitialized) {
+            turret.setFlywheelVelocity(0);
+            turret.stopTracking();
         }
-        turret.stopTracking();
     }
 }
