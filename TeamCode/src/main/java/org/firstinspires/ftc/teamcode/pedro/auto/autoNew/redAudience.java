@@ -27,12 +27,14 @@ import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import static org.firstinspires.ftc.teamcode.pedro.subsystem.turret.RED_HIVE_LATERAL_OFFSET_IN;
 
-@Autonomous(name = "redAudience", group = "Auto", preselectTeleOp = "23382 Teleop")
+
 public class redAudience extends OpMode {
-    private static final long INITIAL_SHOT_READY_TIMEOUT_MS = 2500;
+    protected static final long INITIAL_SHOT_READY_TIMEOUT_MS = 2500;
     private static final long SHOT_READY_TIMEOUT_MS = 750;
-    private static final long SHOT_DURATION_MS = 1000;
-    private static final long FINAL_SHOT_DURATION_MS = 2000;
+    protected static final long SHOT_DURATION_MS = 1000;
+    protected static final long FINAL_SHOT_DURATION_MS = 2000;
+    private static final long TURN_TIMEOUT_MS = 1500;
+    private static final double HEADING_TOLERANCE = Math.toRadians(8);
 
     protected Follower follower;
     private Command routine;
@@ -42,7 +44,7 @@ public class redAudience extends OpMode {
     private final turret turret = new turret();
     private boolean intakeRunning;
     private boolean shotRequested;
-    private boolean audienceConfirmed;
+    private boolean hiveTargetConfirmed;
     private double flywheelVelocity;
     private boolean feeding;
     private boolean scoringStopped;
@@ -124,6 +126,21 @@ public class redAudience extends OpMode {
         return sequential(instant(() -> setStage(name)), follow(follower, path));
     }
 
+    protected final boolean atHeading(double heading) {
+        double error = Math.IEEEremainder(heading - follower.pose().heading(), 2 * Math.PI);
+        return Math.abs(error) <= HEADING_TOLERANCE;
+    }
+
+    protected final Command turnTo(String stage, double heading) {
+        return sequential(
+                instant(() -> {
+                    setStage(stage);
+                    follower.hold(follower.pose().withHeading(heading));
+                }),
+                race(waitUntil(() -> atHeading(heading)), waitMs(TURN_TIMEOUT_MS))
+        );
+    }
+
     protected final void setStage(String stage) {
         this.stage = stage;
         RobotLog.ii(logTag, "%s at %s", stage, follower.pose());
@@ -135,12 +152,16 @@ public class redAudience extends OpMode {
         this.feeding = feeding;
     }
 
-    protected final boolean isAudienceConfirmed() {
-        return audienceConfirmed;
+    protected boolean targetsAudienceSide() {
+        return true;
+    }
+
+    protected final boolean isHiveTargetConfirmed() {
+        return hiveTargetConfirmed;
     }
 
     protected boolean canShootAtHive() {
-        return isAudienceConfirmed();
+        return isHiveTargetConfirmed();
     }
 
     protected double flywheelTargetTps() {
@@ -252,7 +273,7 @@ public class redAudience extends OpMode {
         follower.localizer.update();
         Pose fieldPose = follower.pose();
         turret.aimAtGoal(fieldToAimFrame.compose(fieldPose), telemetry);
-        turret.trackHive(fieldPose, telemetry);
+        turret.trackHive(fieldPose, telemetry, targetsAudienceSide());
         reportMatchLoader();
         telemetry.update();
     }
@@ -272,7 +293,7 @@ public class redAudience extends OpMode {
             turret.setFlywheelVelocity(flywheelTargetTps());
             turret.aimAtGoal(fieldToAimFrame.compose(fieldPose), telemetry);
             flywheelVelocity = turret.getFlywheelVelocity();
-            audienceConfirmed = turret.trackHive(fieldPose, telemetry);
+            hiveTargetConfirmed = turret.trackHive(fieldPose, telemetry, targetsAudienceSide());
         }
         Scheduler.execute();
         if (!scoringStopped) {
@@ -283,8 +304,8 @@ public class redAudience extends OpMode {
             }
             if (canFeed != feeding) {
                 setFeeding(canFeed);
-                RobotLog.ii(logTag, "Blocker %s during %s; audience confirmed=%s",
-                        canFeed ? "open" : "closed", stage, audienceConfirmed);
+                RobotLog.ii(logTag, "Blocker %s during %s; Hive target confirmed=%s",
+                        canFeed ? "open" : "closed", stage, hiveTargetConfirmed);
             }
             intake.setPowerGradual(intakeRunning || canFeed ? 1 : 0);
         }

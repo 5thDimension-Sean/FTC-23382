@@ -22,8 +22,6 @@ public class redScoreTable extends redAudience {
     private static final Pose RED_START = DEGREES.of(29.5, 132, 90);
     private static final long TIP_TIMEOUT_MS = 20000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
-    private static final long TURN_TIMEOUT_MS = 1500;
-    private static final double HEADING_TOLERANCE = Math.toRadians(8);
 
     private final Pose start;
     private final Pose flower;
@@ -78,21 +76,6 @@ public class redScoreTable extends redAudience {
         return Paths.curve(start, timeoutParkControl, timeoutParkingPose).linear(start, timeoutParkingPose);
     }
 
-    private boolean atHeading(double heading) {
-        double error = Math.IEEEremainder(heading - follower.pose().heading(), 2 * Math.PI);
-        return Math.abs(error) <= HEADING_TOLERANCE;
-    }
-
-    private Command turnTo(String stage, double heading) {
-        return sequential(
-                instant(() -> {
-                    setStage(stage);
-                    follower.hold(follower.pose().withHeading(heading));
-                }),
-                race(waitUntil(() -> atHeading(heading)), waitMs(TURN_TIMEOUT_MS))
-        );
-    }
-
     @Override
     protected boolean canShootAtHive() {
         return tipDetected && atHeading(shootingHeading);
@@ -143,8 +126,8 @@ public class redScoreTable extends redAudience {
         );
         return sequential(
                 instant(() -> setStage("Waiting for audience-side Hive")),
-                race(waitUntil(this::isAudienceConfirmed), waitMs(TIP_TIMEOUT_MS)),
-                conditional(this::isAudienceConfirmed, scoringRoute, parkingOnly)
+                race(waitUntil(this::isHiveTargetConfirmed), waitMs(TIP_TIMEOUT_MS)),
+                conditional(this::isHiveTargetConfirmed, scoringRoute, parkingOnly)
         );
     }
 }
