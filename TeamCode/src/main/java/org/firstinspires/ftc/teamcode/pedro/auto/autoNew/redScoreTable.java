@@ -16,10 +16,10 @@ import static com.pedropathing.ivy.commands.Commands.waitUntil;
 import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 
-@Autonomous(name = "redLeftUP", group = "Auto", preselectTeleOp = "23382 Teleop")
-public class redLeftUP extends redLeft {
+@Autonomous(name = "redScoreTable", group = "Auto", preselectTeleOp = "23382 Teleop")
+public class redScoreTable extends redAudience {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
-    private static final Pose RED_START = DEGREES.of(64, 133, 90);
+    private static final Pose RED_START = DEGREES.of(29.5, 132, 90);
     private static final long TIP_TIMEOUT_MS = 20000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
     private static final long TURN_TIMEOUT_MS = 1500;
@@ -29,32 +29,28 @@ public class redLeftUP extends redLeft {
     private final Pose flower;
     private final Pose flowerControl;
     private final Pose pickup;
-    private final Pose returnStart;
     private final Pose returnControl;
-    private final Pose shootingPose;
     private final Pose parkingPose;
-    private final Pose parkControl;
-    private final Pose directParkControl;
+    private final Pose timeoutParkingPose;
+    private final Pose timeoutParkControl;
     private final double shootingHeading;
     private boolean tipDetected;
     private boolean spinFlywheel;
 
-    public redLeftUP() {
+    public redScoreTable() {
         this(Constants.colorRight, Pose.zero());
     }
 
-    protected redLeftUP(String alliance, Pose transform) {
+    protected redScoreTable(String alliance, Pose transform) {
         super(alliance, transform, RED_START);
         start = transform.compose(RED_START);
-        flower = transform.compose(DEGREES.of(47, 115, 90));
-        flowerControl = transform.compose(DEGREES.of(65.5901, 118.0433, 0));
-        pickup = transform.compose(DEGREES.of(46.9767, 124, 90.1481));
-        returnStart = transform.compose(DEGREES.of(46.9767, 124, 90));
-        returnControl = transform.compose(DEGREES.of(54.764, 98.9234, 0));
-        shootingPose = transform.compose(DEGREES.of(59, 133, 90));
-        parkingPose = transform.compose(DEGREES.of(7, 120, 90));
-        parkControl = transform.compose(DEGREES.of(58.3727, 102.1522, 0));
-        directParkControl = transform.compose(DEGREES.of(58.37, 102.15, 0));
+        flower = transform.compose(DEGREES.of(46.5, 112, 90));
+        flowerControl = transform.compose(DEGREES.of(27.6036, 106.2041, 0));
+        pickup = transform.compose(DEGREES.of(46.5, 122, 90));
+        returnControl = transform.compose(DEGREES.of(47.7998, 91.8959, 0));
+        parkingPose = transform.compose(DEGREES.of(7.7872, 120.7023, 90));
+        timeoutParkingPose = transform.compose(DEGREES.of(7, 120, 90));
+        timeoutParkControl = transform.compose(DEGREES.of(58.37, 102.15, 0));
         shootingHeading = start.heading() + Math.PI;
     }
 
@@ -70,16 +66,16 @@ public class redLeftUP extends redLeft {
 
     @Override
     public Path backShoot() {
-        return Paths.curve(returnStart, returnControl, shootingPose).linear(returnStart, shootingPose);
+        return Paths.curve(pickup, returnControl, start).linear(pickup, start);
     }
 
     @Override
     public Path park() {
-        return Paths.curve(shootingPose, parkControl, parkingPose).linear(shootingPose, parkingPose);
+        return Paths.line(start, parkingPose).linear(start, parkingPose);
     }
 
     Path directPark() {
-        return Paths.curve(start, directParkControl, parkingPose).linear(start, parkingPose);
+        return Paths.curve(start, timeoutParkControl, timeoutParkingPose).linear(start, timeoutParkingPose);
     }
 
     private boolean atHeading(double heading) {
@@ -104,12 +100,7 @@ public class redLeftUP extends redLeft {
 
     @Override
     protected double flywheelTargetTps() {
-        return spinFlywheel ? 1625 : 0;
-    }
-
-    @Override
-    protected double flywheelReadyTps() {
-        return 1600;
+        return spinFlywheel ? Constants.FLYWHEEL_TARGET_TPS : 0;
     }
 
     @Override
@@ -141,7 +132,7 @@ public class redLeftUP extends redLeft {
                 turnTo("Face Hive for final shot", shootingHeading),
                 shoot("Final shot", SHOT_READY_TIMEOUT_MS, 2000),
                 instant(this::stopScoring),
-                turnTo("Face parking path heading", shootingPose.heading()),
+                turnTo("Face parking path heading", start.heading()),
                 drivePath("Park", park()),
                 waitUntil(() -> !follower.isBusy())
         );

@@ -4,6 +4,7 @@ import com.pedropathing.algorithm.Foresight;
 import com.pedropathing.algorithm.ForesightConfig;
 import com.pedropathing.controllers.Controller;
 import com.pedropathing.follower.Follower;
+import com.pedropathing.localization.Localizer;
 import com.pedropathing.math.Matrix;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Vector2D;
@@ -22,6 +23,15 @@ public class Constants {
     public static final String colorRight = "RED";
     public static String selectedTeam = "UNSELECTED";
     public static final Pose RED_HIVE_AIM_ORIGIN = new Pose(31.5, 6.5, Math.PI / 2);
+    public static final double FLYWHEEL_TARGET_TPS = 1450;
+    public static final double FLYWHEEL_MIN_FEED_TPS = FLYWHEEL_TARGET_TPS - 25;
+    public static final double POLLEN_FLYWHEEL_TARGET_TPS = FLYWHEEL_TARGET_TPS - 100;
+    // The Limelight's robot-space pose must be calibrated with the turret straight ahead.
+    // Set false for a camera that is fixed to the chassis.
+    public static final boolean LIMELIGHT_ROTATES_WITH_TURRET = true;
+    // Turret rotation axis relative to the Pinpoint tracking origin, in inches.
+    public static final double TURRET_PIVOT_FORWARD_IN = 0;
+    public static final double TURRET_PIVOT_LEFT_IN = 0;
     private static Pose teleOpAimOrigin;
 
     /** Blue side tracks the blue AprilTags (IDs 38-45); red side tracks the red tags (IDs 30-37). */
@@ -29,19 +39,16 @@ public class Constants {
         return colorLeft.equals(selectedTeam);
     }
 
-    public static final double pollenWeight = 24.95; //weight in g
-    public static final double pollenDiameter = 2.8; //length in cm
-    public static final double nectarWeight = 41.28; //weight in g
-    public static final double nectarDiameter = 3.6; //length in cm
 
     public static Follower create(HardwareMap h) {
         teleOpAimOrigin = null;
-        return create(h, localizerConfig);
+        return create(h, new PinpointLocalizer(h, localizerConfig));
     }
 
     public static Follower createForTeleOp(HardwareMap h) {
         // Pinpoint continues reporting the field pose established by autonomous.
-        return create(h, pinpointConfig(PinpointLocalizer.ResetMode.NONE));
+        PinpointLocalizer pinpoint = new PinpointLocalizer(h, pinpointConfig(PinpointLocalizer.ResetMode.NONE));
+        return create(h, new TeleOpLocalizer(pinpoint));
     }
 
     public static void setTeleOpAimOrigin(Pose pose) {
@@ -54,9 +61,9 @@ public class Constants {
         return pose;
     }
 
-    private static Follower create(HardwareMap h, PinpointConfig config) {
+    private static Follower create(HardwareMap h, Localizer localizer) {
         return new Follower(
-                new PinpointLocalizer(h, config),
+                localizer,
                 new Mecanum(h, drivetrainConfig),
                 new Foresight(foresightConfig)
         );

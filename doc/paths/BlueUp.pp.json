@@ -1,0 +1,108 @@
+{
+  "version": "1.5.0",
+  "startPoint": {
+    "x": 80,
+    "y": 11,
+    "headingDeg": 270
+  },
+  "lines": [
+    {
+      "kind": "atomic",
+      "id": "goToFlower",
+      "name": "goToFlower",
+      "endPoint": {
+        "x": 97,
+        "y": 29
+      },
+      "controlPoints": [
+        {
+          "x": 78.4099,
+          "y": 25.9567
+        }
+      ],
+      "heading": {
+        "type": "linear",
+        "startDeg": 270,
+        "endDeg": 270
+      },
+      "color": "#3B82F6"
+    },
+    {
+      "kind": "atomic",
+      "id": "getFlower",
+      "name": "getFlower",
+      "endPoint": {
+        "x": 97.0233,
+        "y": 20
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "tangential",
+        "reverse": false
+      },
+      "color": "#3B82F6"
+    },
+    {
+      "kind": "atomic",
+      "id": "backShoot",
+      "name": "backShoot",
+      "endPoint": {
+        "x": 85,
+        "y": 11
+      },
+      "controlPoints": [
+        {
+          "x": 89.236,
+          "y": 45.0766
+        }
+      ],
+      "heading": {
+        "type": "linear",
+        "startDeg": 270,
+        "endDeg": 270
+      },
+      "color": "#3B82F6"
+    },
+    {
+      "kind": "atomic",
+      "id": "park",
+      "name": "park",
+      "endPoint": {
+        "x": 137,
+        "y": 24
+      },
+      "controlPoints": [
+        {
+          "x": 85.6273,
+          "y": 41.8478
+        }
+      ],
+      "heading": {
+        "type": "linear",
+        "startDeg": 270,
+        "endDeg": 270
+      },
+      "color": "#3B82F6"
+    }
+  ],
+  "sequence": [
+    {
+      "kind": "path",
+      "lineId": "goToFlower"
+    },
+    {
+      "kind": "path",
+      "lineId": "getFlower"
+    },
+    {
+      "kind": "path",
+      "lineId": "backShoot"
+    },
+    {
+      "kind": "path",
+      "lineId": "park"
+    }
+  ],
+  "shapes": [],
+  "fieldPoints": []
+}

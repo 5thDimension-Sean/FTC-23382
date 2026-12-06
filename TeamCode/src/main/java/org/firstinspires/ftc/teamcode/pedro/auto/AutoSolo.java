@@ -19,7 +19,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
-import org.firstinspires.ftc.teamcode.pedro.subsystem.nectarSensors;
+// import org.firstinspires.ftc.teamcode.pedro.subsystem.nectarSensors;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
 public class AutoSolo extends OpMode {
@@ -32,8 +32,6 @@ public class AutoSolo extends OpMode {
     private static final double RECOVERY_POSITION_TOLERANCE_IN = 4;
     private static final double RECOVERY_HEADING_TOLERANCE_DEG = 20;
 
-    private static final double FLYWHEEL_TARGET_TPS = 1500;
-    private static final double FLYWHEEL_READY_TPS = FLYWHEEL_TARGET_TPS - 25;
     private static final double SHOT_READY_SECONDS = 2.5;
     private static final double OPENING_FEED_SECONDS = 2.0;
 
@@ -66,7 +64,7 @@ public class AutoSolo extends OpMode {
     private final intake intake = new intake();
     private final loader loader = new loader();
     private final turret turret = new turret();
-    private final nectarSensors nectar = new nectarSensors();
+    // private final nectarSensors nectar = new nectarSensors();
     private final ElapsedTime shotTimer = new ElapsedTime();
     private boolean openingShot;
     private String firstShotResult = "Pending";
@@ -104,7 +102,7 @@ public class AutoSolo extends OpMode {
         turretInitialized = true;
         turret.moveBlocker("close");
         turret.moveLink("close");
-        nectar.init(hardwareMap);
+        // nectar.init(hardwareMap);
         loader.init(hardwareMap);
         loader.position("up");
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
@@ -207,7 +205,7 @@ public class AutoSolo extends OpMode {
             if (running && recoveryStartStatus == null) {
                 if (openingShot) {
                     turret.aimAtGoal(fieldToAimFrame.compose(follower.pose()), telemetry);
-                    turret.setFlywheelVelocity(FLYWHEEL_TARGET_TPS);
+                    turret.setFlywheelVelocity(Constants.FLYWHEEL_TARGET_TPS);
                     updateOpeningShot(turret.getFlywheelVelocity());
                 } else if (segmentIndex == 0) {
                     intake.setPowerGradual(1.0);
@@ -268,7 +266,7 @@ public class AutoSolo extends OpMode {
     }
 
     private void updateOpeningShot(double flywheelVelocity) {
-        if (!feedingWindowStarted && flywheelVelocity >= FLYWHEEL_READY_TPS
+        if (!feedingWindowStarted && flywheelVelocity >= Constants.FLYWHEEL_MIN_FEED_TPS
                 && shotTimer.seconds() < SHOT_READY_SECONDS) {
             feedingWindowStarted = true;
             shotTimer.reset();
@@ -278,7 +276,7 @@ public class AutoSolo extends OpMode {
             if (!feedingWindowStarted) {
                 firstShotResult = String.format(java.util.Locale.US,
                         "Skipped: flywheel %.0f / %.0f minimum",
-                        flywheelVelocity, FLYWHEEL_READY_TPS);
+                        flywheelVelocity, Constants.FLYWHEEL_MIN_FEED_TPS);
             }
             closeFeed();
             intake.stop();
@@ -288,7 +286,7 @@ public class AutoSolo extends OpMode {
             return;
         }
         if (feedingWindowStarted) {
-            turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
+            // turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
             turret.moveBlocker("open");
             firstShotResult = "Feed commanded (blocker 0.17)";
             intake.setKickersEnabled(true);
@@ -296,7 +294,7 @@ public class AutoSolo extends OpMode {
             telemetry.addData("Shot", "Feeding");
         } else {
             telemetry.addData("Shot", "Spin-up: %.0f / %.0f minimum",
-                    flywheelVelocity, FLYWHEEL_READY_TPS);
+                    flywheelVelocity, Constants.FLYWHEEL_MIN_FEED_TPS);
         }
     }
 

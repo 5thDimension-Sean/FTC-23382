@@ -12,6 +12,11 @@ final class LimelightFrames {
     private boolean clockAdvancing;
 
     LLResult freshResult(Limelight3A limelight) {
+        LLResult result = freshFrame(limelight);
+        return result != null && result.isValid() ? result : null;
+    }
+
+    LLResult freshFrame(Limelight3A limelight) {
         LLResult result = limelight.getLatestResult();
         if (result == null || result.getPipelineIndex() != PIPELINE) {
             return null;
@@ -32,7 +37,7 @@ final class LimelightFrames {
 
         long ageMs = result.getStaleness();
         boolean frameIsRecent = now - lastAdvanceNanos <= MAX_AGE_MS * 1_000_000;
-        if (clockAdvancing && frameIsRecent && ageMs >= 0 && ageMs <= MAX_AGE_MS && result.isValid()) {
+        if (clockAdvancing && frameIsRecent && ageMs >= 0 && ageMs <= MAX_AGE_MS) {
             return result;
         }
         return null;

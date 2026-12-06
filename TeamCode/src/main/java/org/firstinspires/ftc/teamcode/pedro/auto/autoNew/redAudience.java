@@ -14,7 +14,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
-import org.firstinspires.ftc.teamcode.pedro.subsystem.nectarSensors;
+// import org.firstinspires.ftc.teamcode.pedro.subsystem.nectarSensors;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
@@ -27,10 +27,8 @@ import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import static org.firstinspires.ftc.teamcode.pedro.subsystem.turret.RED_HIVE_LATERAL_OFFSET_IN;
 
-@Autonomous(name = "redLeft", group = "Auto", preselectTeleOp = "23382 Teleop")
-public class redLeft extends OpMode {
-    private static final double FLYWHEEL_TARGET_TPS = 1700;
-    private static final double FLYWHEEL_READY_TPS = 1675;
+@Autonomous(name = "redAudience", group = "Auto", preselectTeleOp = "23382 Teleop")
+public class redAudience extends OpMode {
     private static final long INITIAL_SHOT_READY_TIMEOUT_MS = 2500;
     private static final long SHOT_READY_TIMEOUT_MS = 750;
     private static final long SHOT_DURATION_MS = 1000;
@@ -40,7 +38,7 @@ public class redLeft extends OpMode {
     private Command routine;
     private final intake intake = new intake();
     private final loader matchLoader = new loader();
-    private final nectarSensors nectar = new nectarSensors();
+    // private final nectarSensors nectar = new nectarSensors();
     private final turret turret = new turret();
     private boolean intakeRunning;
     private boolean shotRequested;
@@ -64,15 +62,15 @@ public class redLeft extends OpMode {
     private final Pose park;
     private final Pose parkControl1;
 
-    public redLeft() {
+    public redAudience() {
         this(Constants.colorRight, Pose.zero());
     }
 
-    protected redLeft(String alliance, Pose fieldTransform) {
+    protected redAudience(String alliance, Pose fieldTransform) {
         this(alliance, fieldTransform, new Pose(31.5, 6.5, Math.PI));
     }
 
-    protected redLeft(String alliance, Pose fieldTransform, Pose redStart) {
+    protected redAudience(String alliance, Pose fieldTransform, Pose redStart) {
         this.alliance = alliance;
         boolean blue = Constants.colorLeft.equals(alliance);
         logTag = getClass().getSimpleName();
@@ -146,15 +144,11 @@ public class redLeft extends OpMode {
     }
 
     protected double flywheelTargetTps() {
-        return FLYWHEEL_TARGET_TPS;
-    }
-
-    protected double flywheelReadyTps() {
-        return FLYWHEEL_READY_TPS;
+        return Constants.FLYWHEEL_TARGET_TPS;
     }
 
     private boolean shotReady() {
-        return canShootAtHive() && flywheelVelocity >= flywheelReadyTps();
+        return canShootAtHive() && flywheelVelocity >= Constants.FLYWHEEL_MIN_FEED_TPS;
     }
 
     protected final Command shoot(String name, long readyTimeoutMs, long feedDurationMs) {
@@ -244,7 +238,7 @@ public class redLeft extends OpMode {
         setLoaderPosition("up");
         intake.init(hardwareMap);
         turret.init(hardwareMap);
-        nectar.init(hardwareMap);
+        // nectar.init(hardwareMap);
         intake.stop();
         turret.moveLink("close");
         setFeeding(false);
@@ -284,7 +278,7 @@ public class redLeft extends OpMode {
         if (!scoringStopped) {
             boolean canFeed = shotRequested && canShootAtHive();
             if (shotRequested) {
-                turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
+                // turret.moveLink(nectar.nectarPresent(telemetry) ? "close" : "open");
                 telemetry.addData("Shot", canFeed ? "Feeding" : "Paused: shot conditions lost");
             }
             if (canFeed != feeding) {

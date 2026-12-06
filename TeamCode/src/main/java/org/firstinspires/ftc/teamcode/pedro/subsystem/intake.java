@@ -6,6 +6,8 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 public class intake {
+    private static final double MAX_MOTOR_POWER = 0.75;
+
     private DcMotor intakeLeft;
     private DcMotor intakeRight;
     private double currentPower = 0.0;
@@ -56,21 +58,22 @@ public class intake {
 
     public void setPowerGradual(double targetPower) {
         targetPower = Math.max(-1.0, Math.min(1.0, targetPower));
+        double motorTargetPower = Math.max(-MAX_MOTOR_POWER, Math.min(MAX_MOTOR_POWER, targetPower));
 
         long now = System.nanoTime();
         double dt = (now - lastUpdateTime) / 1e9;
         lastUpdateTime = now;
 
         // Drop forward power immediately when outtake takes over.
-        if (targetPower < 0 && currentPower > 0) {
+        if (motorTargetPower < 0 && currentPower > 0) {
             currentPower = 0;
         }
 
         double maxChange = RAMP_RATE * dt;
-        double difference = targetPower - currentPower;
+        double difference = motorTargetPower - currentPower;
 
         if (Math.abs(difference) <= maxChange) {
-            currentPower = targetPower;
+            currentPower = motorTargetPower;
         } else {
             currentPower += Math.copySign(maxChange, difference);
         }

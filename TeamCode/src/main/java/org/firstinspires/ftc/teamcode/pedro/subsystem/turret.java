@@ -149,8 +149,8 @@ public class turret {
     // If the turret still under-rotates, RAISE this; if it over-rotates, LOWER it.
     private static final double TURRET_GEAR_RATIO = 2.75;
     private static final double TURRET_FREEDOM_DEG = 300.0; // total travel, centered on straight ahead
-    private static final double SERVO_DEGREES = 1800.0;
-    private static final double SERVO_HALF_RANGE = TURRET_FREEDOM_DEG / 2.0 * TURRET_GEAR_RATIO / SERVO_DEGREES;
+    private static final double TURRET_DEGREES_PER_SERVO_UNIT = 1800.0 / TURRET_GEAR_RATIO;
+    private static final double SERVO_HALF_RANGE = TURRET_FREEDOM_DEG / 2.0 / TURRET_DEGREES_PER_SERVO_UNIT;
     // Seconds of robot-rotation lead to cancel servo/loop lag.
     private static final double AIM_LEAD_SEC = 0.08;
     private double lastHeading = Double.NaN;
@@ -180,10 +180,9 @@ public class turret {
 
         double relative = Math.toDegrees(AngleUnit.normalizeRadians(
                 fieldBearing - (heading + headingRate * AIM_LEAD_SEC)));
-        double turretDegreesPerServoUnit = SERVO_DEGREES / TURRET_GEAR_RATIO;
         // 0.5 points straight ahead. Increasing servo position turns right.
-        double target = 0.5 - relative / turretDegreesPerServoUnit;
-        double clipped = Math.max(0.5 - SERVO_HALF_RANGE, Math.min(0.5 + SERVO_HALF_RANGE, target));
+        double target = 0.5 - relative / TURRET_DEGREES_PER_SERVO_UNIT;
+        double clipped = limitTurretPosition(target);
         turretServo.setPosition(clipped);
         String limitStatus = "";
         if (clipped != target) {
@@ -191,6 +190,17 @@ public class turret {
         }
         telemetry.addData("Turret aim", "goal (%.1f, %.1f) turret %.1f deg -> servo %.3f%s",
                 goalX, goalY, relative, clipped, limitStatus);
+        telemetry.addData("Turret heading lead (deg)", "%.2f", Math.toDegrees(headingRate * AIM_LEAD_SEC));
+    }
+
+    private static double limitTurretPosition(double position) {
+        return Math.max(0.5 - SERVO_HALF_RANGE, Math.min(0.5 + SERVO_HALF_RANGE, position));
+    }
+
+    public void setTurretAngleDegrees(double angle) {
+        turretServo.setPosition(limitTurretPosition(0.5 - angle / TURRET_DEGREES_PER_SERVO_UNIT));
+        lastHeading = Double.NaN;
+        headingRate = 0;
     }
 
     public void stopTracking() {
@@ -262,15 +272,15 @@ public class turret {
         }
     }
     /**
-     * Incrementally adjusts the turret servo position by 0.01 per call.
+     * Incrementally adjusts the turret servo position by 0.005 per call within its travel limits.
      *
      * @param direction 0 to go left, 1 to go right.
      */
     public void moveTurretManual(int direction){
         if(direction == 0){
-            turretServo.setPosition(turretServo.getPosition()-0.005);
+            turretServo.setPosition(limitTurretPosition(turretServo.getPosition() - 0.005));
         }else if(direction == 1){
-            turretServo.setPosition(turretServo.getPosition()+0.005);
+            turretServo.setPosition(limitTurretPosition(turretServo.getPosition() + 0.005));
         }
     }
     /**

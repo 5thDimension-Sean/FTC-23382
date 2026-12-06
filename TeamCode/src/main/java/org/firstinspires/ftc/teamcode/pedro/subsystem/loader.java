@@ -24,11 +24,9 @@ public class loader {
      */
     public void position(String position){
         if(position.equalsIgnoreCase("up") || position.equalsIgnoreCase("open")){
-            loaderLeft.setPosition(1.0);
-            loaderRight.setPosition(0.0);
+            loaderLeft.setPosition(0.5695);
         } else if(position.equalsIgnoreCase("down") || position.equalsIgnoreCase("close")){
-            loaderLeft.setPosition(0.0);
-            loaderRight.setPosition(1.0);
+            loaderLeft.setPosition(0.679);
         }
     }
     /**

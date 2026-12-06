@@ -1,0 +1,45 @@
+{
+  "version": "1.5.0",
+  "startPoint": {
+    "x": 80,
+    "y": 11,
+    "headingDeg": 270
+  },
+  "lines": [
+    {
+      "kind": "atomic",
+      "id": "directPark",
+      "name": "directPark",
+      "endPoint": {
+        "x": 137,
+        "y": 24
+      },
+      "controlPoints": [
+        {
+          "x": 85.63,
+          "y": 41.85
+        }
+      ],
+      "heading": {
+        "type": "linear",
+        "startDeg": 270,
+        "endDeg": 270
+      },
+      "color": "#3B82F6"
+    }
+  ],
+  "sequence": [
+    {
+      "kind": "wait",
+      "id": "tip-timeout",
+      "name": "Wait for Hive",
+      "durationMs": 20000
+    },
+    {
+      "kind": "path",
+      "lineId": "directPark"
+    }
+  ],
+  "shapes": [],
+  "fieldPoints": []
+}
