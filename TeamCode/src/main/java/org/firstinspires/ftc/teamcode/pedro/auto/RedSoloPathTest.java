@@ -104,7 +104,9 @@ public class RedSoloPathTest extends OpMode {
         follower.update();
         if (!scoringStopped) {
             Pose pose = follower.pose();
-            turret.setFlywheelVelocity(Constants.FLYWHEEL_TARGET_TPS);
+            double flywheelTarget = Constants.flywheelTargetTps(pose);
+            turret.setFlywheelVelocity(flywheelTarget);
+            telemetry.addData("Flywheel target (ticks/s)", "%.0f", flywheelTarget);
             turret.aimAtHive(pose, targetAudience, telemetry);
             flywheelVelocity = turret.getFlywheelVelocity();
             hiveTargetConfirmed = turret.trackHive(pose, telemetry, targetAudience);
