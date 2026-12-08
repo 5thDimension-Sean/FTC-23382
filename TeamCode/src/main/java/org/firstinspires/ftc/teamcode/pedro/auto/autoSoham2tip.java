@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
 @Autonomous(name = "autoSoham2tip", group = "Test", preselectTeleOp = "23382 Teleop")
 public class autoSoham2tip extends OpMode {
@@ -18,6 +19,7 @@ public class autoSoham2tip extends OpMode {
     private static final double TURN_SPEED_IN_PER_SEC = 9.0;
 
     private final ElapsedTime segmentTimer = new ElapsedTime();
+    private final turret turret = new turret();
     private Follower follower;
     private Segment[] route;
     private int segmentIndex;
@@ -26,6 +28,7 @@ public class autoSoham2tip extends OpMode {
     @Override
     public void init() {
         Constants.selectedTeam = Constants.colorRight;
+        turret.initTracking(hardwareMap);
         follower = Constants.create(hardwareMap);
         follower.setPose(START);
         follower.holdEnd.set(true);
@@ -33,6 +36,13 @@ public class autoSoham2tip extends OpMode {
         route = buildRoute();
         telemetry.addData("Start (in, deg)", "%.2f, %.2f, %.0f",
                 START.x(), START.y(), Math.toDegrees(START.heading()));
+        telemetry.update();
+    }
+
+    @Override
+    public void init_loop() {
+        follower.localizer.update();
+        updateTurretTracking(START);
         telemetry.update();
     }
 
@@ -45,6 +55,7 @@ public class autoSoham2tip extends OpMode {
     @Override
     public void loop() {
         follower.update();
+        updateTurretTracking(follower.pose());
         if (timedOut) {
             telemetry.addData("Route stopped at", route[segmentIndex].name);
         } else if (segmentIndex == route.length) {
@@ -54,7 +65,6 @@ public class autoSoham2tip extends OpMode {
             telemetry.addData("Segment", "%d/%d %s", segmentIndex + 1, route.length, segment.name);
             updateSegment(segment);
         }
-        telemetry.addData("Pose", follower.pose());
         telemetry.update();
     }
 
@@ -64,6 +74,14 @@ public class autoSoham2tip extends OpMode {
             follower.stop();
             follower.drivetrain.stop(true);
         }
+        turret.stopTracking();
+    }
+
+    private void updateTurretTracking(Pose pose) {
+        boolean audienceSide = pose.y() <= Constants.FIELD_CENTER_IN;
+        turret.aimAtHive(pose, audienceSide, telemetry);
+        turret.trackHive(pose, telemetry, audienceSide);
+        telemetry.addData("Hive target", audienceSide ? "Red audience" : "Red scoring table");
     }
 
     private void startSegment() {

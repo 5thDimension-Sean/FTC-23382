@@ -47,24 +47,27 @@ public class turret {
 
 
     public void init(HardwareMap hardwareMap){
-        limelight = hardwareMap.get(Limelight3A.class, "limelight");
-        limelight.setPollRateHz(100);
-        limelight.start();
-        limelight.pipelineSwitch(LimelightFrames.PIPELINE);
+        initTracking(hardwareMap);
 
         linkage = hardwareMap.get(ServoImplEx.class, "linkage");
         linkage.setPwmRange(new PwmControl.PwmRange(500, 2500));
         moveLink("open");
 
+        blocker = hardwareMap.get(ServoImplEx.class, "blocker");
+        blocker.setPwmRange(new PwmControl.PwmRange(500, 2500));
+
+        initFlywheel(hardwareMap.get(DcMotorEx.class, "turret"));
+    }
+
+    public void initTracking(HardwareMap hardwareMap) {
         turretServo = hardwareMap.get(ServoImplEx.class, "turretServo");
         turretServo.setPwmRange(new PwmControl.PwmRange(500, 2500));
         turretServo.setDirection(Servo.Direction.REVERSE);
 
-        blocker = hardwareMap.get(ServoImplEx.class, "blocker");
-        blocker.setPwmRange(new PwmControl.PwmRange(500, 2500));
-
-
-        initFlywheel(hardwareMap.get(DcMotorEx.class, "turret"));
+        limelight = hardwareMap.get(Limelight3A.class, "limelight");
+        limelight.setPollRateHz(100);
+        limelight.start();
+        limelight.pipelineSwitch(LimelightFrames.PIPELINE);
     }
 
     void initFlywheel(DcMotorEx motor) {
@@ -233,7 +236,9 @@ public class turret {
     }
 
     public void stopTracking() {
-        limelight.stop();
+        if (limelight != null) {
+            limelight.stop();
+        }
     }
 
     /**
