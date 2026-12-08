@@ -18,6 +18,8 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 public class autoSoham2tip extends OpMode {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     private static final Pose START = DEGREES.of(33, 6.75, 180);
+    private static final String GARDEN_SEGMENT = "goToGarden";
+    private static final String HIVE_CHECK_SEGMENT = "goBackShootCheck";
     private static final long PRELOAD_WINDOW_MS = 3000;
     private static final long PRELOAD_READY_TIMEOUT_MS = 2500;
     private static final double TURN_SPEED_IN_PER_SEC = 9.0;
@@ -38,6 +40,7 @@ public class autoSoham2tip extends OpMode {
     private Path activePath;
     private long activePathTimeoutMs;
     private String stopReason;
+    private String hiveCheckStatus;
 
     @Override
     public void init() {
@@ -74,7 +77,7 @@ public class autoSoham2tip extends OpMode {
     public void loop() {
         follower.update();
         Pose pose = follower.pose();
-        updateTurretTracking(pose);
+        boolean targetHiveUpright = updateTurretTracking(pose);
         if (preloadActive) {
             updatePreload(pose);
         } else if (stopReason != null) {
@@ -85,7 +88,10 @@ public class autoSoham2tip extends OpMode {
         } else {
             Segment segment = route[segmentIndex];
             telemetry.addData("Segment", "%d/%d %s", segmentIndex + 1, route.length, segment.name);
-            updateSegment(segment);
+            updateSegment(segment, targetHiveUpright);
+        }
+        if (hiveCheckStatus != null) {
+            telemetry.addData("Audience Hive at return", hiveCheckStatus);
         }
         telemetry.update();
     }
@@ -98,6 +104,8 @@ public class autoSoham2tip extends OpMode {
         }
         if (preloadActive) {
             stopPreload();
+        } else {
+            intake.stop();
         }
         turret.stopTracking();
     }
@@ -139,11 +147,11 @@ public class autoSoham2tip extends OpMode {
         preloadActive = false;
     }
 
-    private void updateTurretTracking(Pose pose) {
+    private boolean updateTurretTracking(Pose pose) {
         boolean audienceSide = pose.y() <= Constants.FIELD_CENTER_IN;
         turret.aimAtHive(pose, audienceSide, telemetry);
-        turret.trackHive(pose, telemetry, audienceSide);
         telemetry.addData("Hive target", audienceSide ? "Red audience" : "Red scoring table");
+        return turret.trackHive(pose, telemetry, audienceSide);
     }
 
     private void startSegment() {
@@ -165,15 +173,35 @@ public class autoSoham2tip extends OpMode {
         segmentTimer.reset();
     }
 
-    private void updateSegment(Segment segment) {
+    private void updateSegment(Segment segment, boolean targetHiveUpright) {
         if (turningInPlace) {
             updateIntakeTurn(segment.path.endPose());
         } else if (!follower.isBusy()) {
+            if (GARDEN_SEGMENT.equals(segment.name)) {
+                intake.stop();
+            }
+            if (HIVE_CHECK_SEGMENT.equals(segment.name)) {
+                recordAudienceHiveCheck(targetHiveUpright);
+            }
             advanceSegment();
         } else if (segmentTimer.milliseconds() >= activePathTimeoutMs) {
+            intake.stop();
             stopReason = "Drive timed out";
             AutoDrive.stopTimedOutPath(follower, activePath, activePathTimeoutMs);
+        } else if (GARDEN_SEGMENT.equals(segment.name)) {
+            intake.setPowerGradual(1);
         }
+    }
+
+    private void recordAudienceHiveCheck(boolean targetHiveUpright) {
+        if (targetHiveUpright && follower.pose().y() <= Constants.FIELD_CENTER_IN) {
+            hiveCheckStatus = "Upright";
+        } else if (turret.isHiveCellTipped(true)) {
+            hiveCheckStatus = "Tipped";
+        } else {
+            hiveCheckStatus = "Unconfirmed";
+        }
+        RobotLog.ii("Soham2tip", "Audience Hive at %s: %s", HIVE_CHECK_SEGMENT, hiveCheckStatus);
     }
 
     private void updateIntakeTurn(Pose intakeApproach) {
@@ -225,8 +253,8 @@ public class autoSoham2tip extends OpMode {
         Pose park = DEGREES.of(10.7219, 116.3416, 0);
 
         return new Segment[] {
-                new Segment("goToGarden", Paths.line(START, garden).linear(START, garden)),
-                new Segment("goBackShootCheck", Paths.line(garden, START).reverseTangent()),
+                new Segment(GARDEN_SEGMENT, Paths.line(START, garden).linear(START, garden)),
+                new Segment(HIVE_CHECK_SEGMENT, Paths.line(garden, START).reverseTangent()),
                 new Segment("goToOtherSideShoot", Paths.curve(START, new Pose(8, 105), otherSide)
                         .linear(START, otherSide)),
                 new Segment("rotatetoshoot", slowTurn(otherSide, firstShot)),
