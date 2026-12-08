@@ -23,9 +23,9 @@ public class autoSoham2tip extends OpMode {
     private static final long PRELOAD_WINDOW_MS = 3000;
     private static final long PRELOAD_READY_TIMEOUT_MS = 2500;
     private static final double TURN_SPEED_IN_PER_SEC = 9.0;
-    private static final long INTAKE_TURN_TIMEOUT_MS = 3000;
+    private static final long TURN_IN_PLACE_TIMEOUT_MS = 3000;
     private static final double HEADING_TOLERANCE = Math.toRadians(8);
-    private static final double INTAKE_TURN_SETTLE_RATE = Math.toRadians(20);
+    private static final double TURN_SETTLE_RATE = Math.toRadians(20);
 
     private final ElapsedTime segmentTimer = new ElapsedTime();
     private final turret turret = new turret();
@@ -175,7 +175,7 @@ public class autoSoham2tip extends OpMode {
 
     private void updateSegment(Segment segment, boolean targetHiveUpright) {
         if (turningInPlace) {
-            updateIntakeTurn(segment.path.endPose());
+            updateTurnBeforeDrive(segment);
         } else if (!follower.isBusy()) {
             if (GARDEN_SEGMENT.equals(segment.name)) {
                 intake.stop();
@@ -204,26 +204,29 @@ public class autoSoham2tip extends OpMode {
         RobotLog.ii("Soham2tip", "Audience Hive at %s: %s", HIVE_CHECK_SEGMENT, hiveCheckStatus);
     }
 
-    private void updateIntakeTurn(Pose intakeApproach) {
+    private void updateTurnBeforeDrive(Segment segment) {
+        Pose target = segment.path.endPose();
         Pose pose = follower.pose();
-        double turnError = headingError(intakeApproach, pose);
-        telemetry.addData("Turn to intake error (deg)", "%.1f", Math.toDegrees(turnError));
+        double turnError = headingError(target, pose);
+        telemetry.addData("Turn in place (deg)", "%.0f target, %.1f remaining",
+                Math.toDegrees(target.heading()), Math.toDegrees(turnError));
         if (Math.abs(turnError) <= HEADING_TOLERANCE
-                && Math.abs(follower.velocity().omega) <= INTAKE_TURN_SETTLE_RATE) {
+                && Math.abs(follower.velocity().omega) <= TURN_SETTLE_RATE) {
             turningInPlace = false;
-            double distance = Math.hypot(intakeApproach.x() - pose.x(), intakeApproach.y() - pose.y());
+            double distance = Math.hypot(target.x() - pose.x(), target.y() - pose.y());
             if (distance <= 0.1) {
                 advanceSegment();
                 return;
             }
-            Path returnPath = Paths.line(pose, intakeApproach).constant(intakeApproach)
+            Path approachPath = Paths.line(pose, target).constant(target)
                     .with(Constants.foresightConfig.maxVelocityConstraint.at(TURN_SPEED_IN_PER_SEC));
             long travelMs = (long) Math.ceil(1000 * distance / TURN_SPEED_IN_PER_SEC);
-            followPath(returnPath, travelMs);
-        } else if (segmentTimer.milliseconds() >= INTAKE_TURN_TIMEOUT_MS) {
-            stopReason = "Turn to intake timed out";
-            RobotLog.ww("Soham2tip", "%s at %s with %.1f deg remaining",
-                    stopReason, pose, Math.toDegrees(turnError));
+            RobotLog.ii("Soham2tip", "Finished turn for %s at %s, driving to %s", segment.name, pose, target);
+            followPath(approachPath, travelMs);
+        } else if (segmentTimer.milliseconds() >= TURN_IN_PLACE_TIMEOUT_MS) {
+            stopReason = "Turn in place timed out";
+            RobotLog.ww("Soham2tip", "%s: %s at %s with %.1f deg remaining",
+                    segment.name, stopReason, pose, Math.toDegrees(turnError));
             follower.stop();
             follower.drivetrain.stop(true);
         }
@@ -257,7 +260,7 @@ public class autoSoham2tip extends OpMode {
                 new Segment(HIVE_CHECK_SEGMENT, Paths.line(garden, START).reverseTangent()),
                 new Segment("goToOtherSideShoot", Paths.curve(START, new Pose(8, 105), otherSide)
                         .linear(START, otherSide)),
-                new Segment("rotatetoshoot", slowTurn(otherSide, firstShot)),
+                new Segment("rotatetoshoot", Paths.line(otherSide, firstShot).constant(firstShot), true),
                 new Segment("rotatetointake", Paths.line(firstShot, intakeApproach).constant(intakeApproach), true),
                 new Segment("getFlowerShoot", Paths.line(intakeApproach, flower).tangent()),
                 new Segment("backup", Paths.line(flower, backup).reverseTangent()),
