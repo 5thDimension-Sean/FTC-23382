@@ -23,9 +23,7 @@ public class autoSoham2tip extends OpMode {
     private static final long PRELOAD_WINDOW_MS = 3000;
     private static final long PRELOAD_READY_TIMEOUT_MS = 2500;
     private static final double TURN_SPEED_IN_PER_SEC = 9.0;
-    private static final long TURN_IN_PLACE_TIMEOUT_MS = 3000;
     private static final double HEADING_TOLERANCE = Math.toRadians(8);
-    private static final double TURN_SETTLE_RATE = Math.toRadians(20);
 
     private final ElapsedTime segmentTimer = new ElapsedTime();
     private final turret turret = new turret();
@@ -36,9 +34,6 @@ public class autoSoham2tip extends OpMode {
     private Follower follower;
     private Segment[] route;
     private int segmentIndex;
-    private boolean turningInPlace;
-    private Path activePath;
-    private long activePathTimeoutMs;
     private String stopReason;
     private String hiveCheckStatus;
 
@@ -122,7 +117,8 @@ public class autoSoham2tip extends OpMode {
         turret.setFlywheelVelocity(Constants.flywheelTargetTps(pose));
         double flywheelVelocity = turret.getFlywheelVelocity();
         // Red Corner qualifies its preload using the start heading and minimum flywheel speed.
-        boolean atStartHeading = Math.abs(headingError(START, pose)) <= HEADING_TOLERANCE;
+        double headingError = Math.IEEEremainder(START.heading() - pose.heading(), 2 * Math.PI);
+        boolean atStartHeading = Math.abs(headingError) <= HEADING_TOLERANCE;
         if (elapsedMs <= PRELOAD_READY_TIMEOUT_MS && atStartHeading
                 && flywheelVelocity >= Constants.FLYWHEEL_MIN_FEED_TPS) {
             preloadReady = true;
@@ -156,27 +152,13 @@ public class autoSoham2tip extends OpMode {
 
     private void startSegment() {
         Segment segment = route[segmentIndex];
-        turningInPlace = segment.turnBeforeDriving;
         RobotLog.ii("Soham2tip", "Starting %s at %s", segment.name, follower.pose());
-        if (turningInPlace) {
-            follower.hold(follower.pose().withHeading(segment.path.endPose().heading()));
-            segmentTimer.reset();
-        } else {
-            followPath(segment.path, 0);
-        }
-    }
-
-    private void followPath(Path path, long extraTravelMs) {
-        activePath = path;
-        activePathTimeoutMs = AutoDrive.timeoutMs(path) + extraTravelMs;
-        follower.follow(path);
+        follower.follow(segment.path);
         segmentTimer.reset();
     }
 
     private void updateSegment(Segment segment, boolean targetHiveUpright) {
-        if (turningInPlace) {
-            updateTurnBeforeDrive(segment);
-        } else if (!follower.isBusy()) {
+        if (!follower.isBusy()) {
             if (GARDEN_SEGMENT.equals(segment.name)) {
                 intake.stop();
             }
@@ -184,10 +166,10 @@ public class autoSoham2tip extends OpMode {
                 recordAudienceHiveCheck(targetHiveUpright);
             }
             advanceSegment();
-        } else if (segmentTimer.milliseconds() >= activePathTimeoutMs) {
+        } else if (segmentTimer.milliseconds() >= segment.timeoutMs) {
             intake.stop();
             stopReason = "Drive timed out";
-            AutoDrive.stopTimedOutPath(follower, activePath, activePathTimeoutMs);
+            AutoDrive.stopTimedOutPath(follower, segment.path, segment.timeoutMs);
         } else if (GARDEN_SEGMENT.equals(segment.name)) {
             intake.setPowerGradual(1);
         }
@@ -204,38 +186,6 @@ public class autoSoham2tip extends OpMode {
         RobotLog.ii("Soham2tip", "Audience Hive at %s: %s", HIVE_CHECK_SEGMENT, hiveCheckStatus);
     }
 
-    private void updateTurnBeforeDrive(Segment segment) {
-        Pose target = segment.path.endPose();
-        Pose pose = follower.pose();
-        double turnError = headingError(target, pose);
-        telemetry.addData("Turn in place (deg)", "%.0f target, %.1f remaining",
-                Math.toDegrees(target.heading()), Math.toDegrees(turnError));
-        if (Math.abs(turnError) <= HEADING_TOLERANCE
-                && Math.abs(follower.velocity().omega) <= TURN_SETTLE_RATE) {
-            turningInPlace = false;
-            double distance = Math.hypot(target.x() - pose.x(), target.y() - pose.y());
-            if (distance <= 0.1) {
-                advanceSegment();
-                return;
-            }
-            Path approachPath = Paths.line(pose, target).constant(target)
-                    .with(Constants.foresightConfig.maxVelocityConstraint.at(TURN_SPEED_IN_PER_SEC));
-            long travelMs = (long) Math.ceil(1000 * distance / TURN_SPEED_IN_PER_SEC);
-            RobotLog.ii("Soham2tip", "Finished turn for %s at %s, driving to %s", segment.name, pose, target);
-            followPath(approachPath, travelMs);
-        } else if (segmentTimer.milliseconds() >= TURN_IN_PLACE_TIMEOUT_MS) {
-            stopReason = "Turn in place timed out";
-            RobotLog.ww("Soham2tip", "%s: %s at %s with %.1f deg remaining",
-                    segment.name, stopReason, pose, Math.toDegrees(turnError));
-            follower.stop();
-            follower.drivetrain.stop(true);
-        }
-    }
-
-    private static double headingError(Pose target, Pose actual) {
-        return Math.IEEEremainder(target.heading() - actual.heading(), 2 * Math.PI);
-    }
-
     private void advanceSegment() {
         segmentIndex++;
         if (segmentIndex < route.length) {
@@ -245,24 +195,20 @@ public class autoSoham2tip extends OpMode {
 
     private static Segment[] buildRoute() {
         Pose garden = DEGREES.of(10, 6.75, 180);
-        Pose otherSide = DEGREES.of(46.5, 119, 90);
-        Pose firstShot = DEGREES.of(57.1869, 119.1967, 270);
-        Pose intakeApproach = DEGREES.of(46.6878, 119.1014, 90);
-        Pose flower = DEGREES.of(46.8989, 130.3053, 88.9205);
+        Pose otherSide = DEGREES.of(47.0583, 123.2779, 90);
+        Pose flower = DEGREES.of(46.8989, 130.3053, 91.2994);
         Pose backup = DEGREES.of(47.0332, 122.4834, 90.9839);
         Pose confirmIntakeStart = DEGREES.of(47.0332, 122.4834, 90);
         Pose confirmIntake = DEGREES.of(46.2678, 129.5692, 90);
         Pose finalShot = DEGREES.of(61.0593, 129.4103, 270);
-        Pose park = DEGREES.of(10.7219, 116.3416, 0);
+        Pose park = DEGREES.of(10.7219, 116.3416, 270);
 
         return new Segment[] {
                 new Segment(GARDEN_SEGMENT, Paths.line(START, garden).linear(START, garden)),
                 new Segment(HIVE_CHECK_SEGMENT, Paths.line(garden, START).reverseTangent()),
                 new Segment("goToOtherSideShoot", Paths.curve(START, new Pose(8, 105), otherSide)
                         .linear(START, otherSide)),
-                new Segment("rotatetoshoot", Paths.line(otherSide, firstShot).constant(firstShot), true),
-                new Segment("rotatetointake", Paths.line(firstShot, intakeApproach).constant(intakeApproach), true),
-                new Segment("getFlowerShoot", Paths.line(intakeApproach, flower).tangent()),
+                new Segment("getFlowerShoot", Paths.line(otherSide, flower).tangent()),
                 new Segment("backup", Paths.line(flower, backup).reverseTangent()),
                 new Segment("confirmintake", Paths.line(confirmIntakeStart, confirmIntake)
                         .linear(confirmIntakeStart, confirmIntake)),
@@ -279,16 +225,12 @@ public class autoSoham2tip extends OpMode {
     private static final class Segment {
         private final String name;
         private final Path path;
-        private final boolean turnBeforeDriving;
+        private final long timeoutMs;
 
         private Segment(String name, Path path) {
-            this(name, path, false);
-        }
-
-        private Segment(String name, Path path, boolean turnBeforeDriving) {
             this.name = name;
             this.path = path;
-            this.turnBeforeDriving = turnBeforeDriving;
+            this.timeoutMs = AutoDrive.timeoutMs(path);
         }
     }
 }
