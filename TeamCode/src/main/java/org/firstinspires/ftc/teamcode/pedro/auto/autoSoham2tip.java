@@ -8,6 +8,7 @@ import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
@@ -17,13 +18,19 @@ public class autoSoham2tip extends OpMode {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     private static final Pose START = DEGREES.of(33, 6.75, 180);
     private static final double TURN_SPEED_IN_PER_SEC = 9.0;
+    private static final long INTAKE_TURN_TIMEOUT_MS = 3000;
+    private static final double INTAKE_HEADING_TOLERANCE = Math.toRadians(8);
+    private static final double INTAKE_TURN_SETTLE_RATE = Math.toRadians(20);
 
     private final ElapsedTime segmentTimer = new ElapsedTime();
     private final turret turret = new turret();
     private Follower follower;
     private Segment[] route;
     private int segmentIndex;
-    private boolean timedOut;
+    private boolean turningInPlace;
+    private Path activePath;
+    private long activePathTimeoutMs;
+    private String stopReason;
 
     @Override
     public void init() {
@@ -56,8 +63,9 @@ public class autoSoham2tip extends OpMode {
     public void loop() {
         follower.update();
         updateTurretTracking(follower.pose());
-        if (timedOut) {
+        if (stopReason != null) {
             telemetry.addData("Route stopped at", route[segmentIndex].name);
+            telemetry.addData("Reason", stopReason);
         } else if (segmentIndex == route.length) {
             telemetry.addLine("Route complete");
         } else {
@@ -85,19 +93,64 @@ public class autoSoham2tip extends OpMode {
     }
 
     private void startSegment() {
-        follower.follow(route[segmentIndex].path);
+        Segment segment = route[segmentIndex];
+        turningInPlace = segment.turnBeforeDriving;
+        RobotLog.ii("Soham2tip", "Starting %s at %s", segment.name, follower.pose());
+        if (turningInPlace) {
+            follower.hold(follower.pose().withHeading(segment.path.endPose().heading()));
+            segmentTimer.reset();
+        } else {
+            followPath(segment.path, 0);
+        }
+    }
+
+    private void followPath(Path path, long extraTravelMs) {
+        activePath = path;
+        activePathTimeoutMs = AutoDrive.timeoutMs(path) + extraTravelMs;
+        follower.follow(path);
         segmentTimer.reset();
     }
 
     private void updateSegment(Segment segment) {
-        if (!follower.isBusy()) {
-            segmentIndex++;
-            if (segmentIndex < route.length) {
-                startSegment();
+        if (turningInPlace) {
+            updateIntakeTurn(segment.path.endPose());
+        } else if (!follower.isBusy()) {
+            advanceSegment();
+        } else if (segmentTimer.milliseconds() >= activePathTimeoutMs) {
+            stopReason = "Drive timed out";
+            AutoDrive.stopTimedOutPath(follower, activePath, activePathTimeoutMs);
+        }
+    }
+
+    private void updateIntakeTurn(Pose intakeApproach) {
+        Pose pose = follower.pose();
+        double headingError = Math.IEEEremainder(intakeApproach.heading() - pose.heading(), 2 * Math.PI);
+        telemetry.addData("Turn to intake error (deg)", "%.1f", Math.toDegrees(headingError));
+        if (Math.abs(headingError) <= INTAKE_HEADING_TOLERANCE
+                && Math.abs(follower.velocity().omega) <= INTAKE_TURN_SETTLE_RATE) {
+            turningInPlace = false;
+            double distance = Math.hypot(intakeApproach.x() - pose.x(), intakeApproach.y() - pose.y());
+            if (distance <= 0.1) {
+                advanceSegment();
+                return;
             }
-        } else if (segmentTimer.milliseconds() >= segment.timeoutMs) {
-            timedOut = true;
-            AutoDrive.stopTimedOutPath(follower, segment.path, segment.timeoutMs);
+            Path returnPath = Paths.line(pose, intakeApproach).constant(intakeApproach)
+                    .with(Constants.foresightConfig.maxVelocityConstraint.at(TURN_SPEED_IN_PER_SEC));
+            long travelMs = (long) Math.ceil(1000 * distance / TURN_SPEED_IN_PER_SEC);
+            followPath(returnPath, travelMs);
+        } else if (segmentTimer.milliseconds() >= INTAKE_TURN_TIMEOUT_MS) {
+            stopReason = "Turn to intake timed out";
+            RobotLog.ww("Soham2tip", "%s at %s with %.1f deg remaining",
+                    stopReason, pose, Math.toDegrees(headingError));
+            follower.stop();
+            follower.drivetrain.stop(true);
+        }
+    }
+
+    private void advanceSegment() {
+        segmentIndex++;
+        if (segmentIndex < route.length) {
+            startSegment();
         }
     }
 
@@ -119,7 +172,7 @@ public class autoSoham2tip extends OpMode {
                 new Segment("goToOtherSideShoot", Paths.curve(START, new Pose(8, 105), otherSide)
                         .linear(START, otherSide)),
                 new Segment("rotatetoshoot", slowTurn(otherSide, firstShot)),
-                new Segment("rotatetointake", slowTurn(firstShot, intakeApproach)),
+                new Segment("rotatetointake", Paths.line(firstShot, intakeApproach).constant(intakeApproach), true),
                 new Segment("getFlowerShoot", Paths.line(intakeApproach, flower).tangent()),
                 new Segment("backup", Paths.line(flower, backup).reverseTangent()),
                 new Segment("confirmintake", Paths.line(confirmIntakeStart, confirmIntake)
@@ -137,12 +190,16 @@ public class autoSoham2tip extends OpMode {
     private static final class Segment {
         private final String name;
         private final Path path;
-        private final long timeoutMs;
+        private final boolean turnBeforeDriving;
 
         private Segment(String name, Path path) {
+            this(name, path, false);
+        }
+
+        private Segment(String name, Path path, boolean turnBeforeDriving) {
             this.name = name;
             this.path = path;
-            this.timeoutMs = AutoDrive.timeoutMs(path);
+            this.turnBeforeDriving = turnBeforeDriving;
         }
     }
 }
