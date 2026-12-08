@@ -14,13 +14,13 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 @Autonomous(name = "autoSoham2tip", group = "Test", preselectTeleOp = "23382 Teleop")
 public class autoSoham2tip extends OpMode {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
-    private static final Pose START = DEGREES.of(33, 6.75, 90);
+    private static final Pose START = DEGREES.of(33, 6.75, 180);
+    private static final double TURN_SPEED_IN_PER_SEC = 9.0;
 
     private final ElapsedTime segmentTimer = new ElapsedTime();
     private Follower follower;
     private Segment[] route;
     private int segmentIndex;
-    private boolean waiting;
     private boolean timedOut;
 
     @Override
@@ -52,7 +52,6 @@ public class autoSoham2tip extends OpMode {
         } else {
             Segment segment = route[segmentIndex];
             telemetry.addData("Segment", "%d/%d %s", segmentIndex + 1, route.length, segment.name);
-            telemetry.addData("Status", waiting ? "Waiting" : "Driving");
             updateSegment(segment);
         }
         telemetry.addData("Pose", follower.pose());
@@ -68,76 +67,63 @@ public class autoSoham2tip extends OpMode {
     }
 
     private void startSegment() {
-        waiting = false;
         follower.follow(route[segmentIndex].path);
         segmentTimer.reset();
     }
 
     private void updateSegment(Segment segment) {
-        if (!waiting) {
-            if (follower.isBusy()) {
-                if (segmentTimer.milliseconds() >= segment.timeoutMs) {
-                    timedOut = true;
-                    AutoDrive.stopTimedOutPath(follower, segment.path, segment.timeoutMs);
-                }
-                return;
-            }
-            waiting = true;
-            segmentTimer.reset();
-        }
-        if (segmentTimer.milliseconds() >= segment.waitAfterMs) {
+        if (!follower.isBusy()) {
             segmentIndex++;
             if (segmentIndex < route.length) {
                 startSegment();
             }
+        } else if (segmentTimer.milliseconds() >= segment.timeoutMs) {
+            timedOut = true;
+            AutoDrive.stopTimedOutPath(follower, segment.path, segment.timeoutMs);
         }
     }
 
     private static Segment[] buildRoute() {
-        Pose gardenHeadingStart = START.withHeading(Math.PI);
         Pose garden = DEGREES.of(10, 6.75, 180);
-        Pose shootCheck = gardenHeadingStart;
         Pose otherSide = DEGREES.of(46.5, 119, 90);
-        Pose scorerFlower = DEGREES.of(46.5, 126, 90);
-        Pose allianceApproach = DEGREES.of(22, 91, 180);
-        Pose alliancePreload = DEGREES.of(9, 91, 180);
-        Pose audienceShot = new Pose(43.035417769519775, 12.576667561689703);
-        Pose flowerApproach = new Pose(22, 47.000235660202115);
-        Pose flower = new Pose(14, 47.000235660202115);
-        Pose finalAudienceShot = new Pose(42.54389081682477, 12.772585396664017);
-        Pose park = new Pose(11.762971374153391, 95.02372032508924);
+        Pose firstShot = DEGREES.of(57.1869, 119.1967, 270);
+        Pose intakeApproach = DEGREES.of(46.6878, 119.1014, 90);
+        Pose flower = DEGREES.of(46.8989, 130.3053, 88.9205);
+        Pose backup = DEGREES.of(47.0332, 122.4834, 90.9839);
+        Pose confirmIntakeStart = DEGREES.of(47.0332, 122.4834, 90);
+        Pose confirmIntake = DEGREES.of(46.2678, 129.5692, 90);
+        Pose finalShot = DEGREES.of(61.0593, 129.4103, 270);
+        Pose park = DEGREES.of(10.7219, 116.3416, 0);
 
         return new Segment[] {
-                new Segment("goToGarden", Paths.line(gardenHeadingStart, garden).linear(gardenHeadingStart, garden), 500),
-                new Segment("goBackShootCheck", Paths.line(garden, shootCheck).reverseTangent(), 200),
-                new Segment("goToOtherSideShoot", Paths.curve(shootCheck, new Pose(8, 105), otherSide)
-                        .linear(shootCheck, otherSide), 1200),
-                new Segment("getFlowerShoot", Paths.line(otherSide, scorerFlower).tangent(), 2000),
-                new Segment("goToAlliance", Paths.curve(scorerFlower, new Pose(49.336596404969576, 114.43399842144693), allianceApproach)
-                        .linear(scorerFlower, allianceApproach), 0),
-                new Segment("getAlliancePreload", Paths.line(allianceApproach, alliancePreload).tangent(), 500),
-                new Segment("goBackShootAudience", Paths.curve(alliancePreload, new Pose(44.11308416974988, 91.36345224697766),
-                        new Pose(13.011922220427929, 44.85370834559611), audienceShot).reverseTangent(), 1200),
-                new Segment("goToFlower", Paths.curve(audienceShot, new Pose(34.61356208935642, 21.031708599769914), flowerApproach)
-                        .tangent(), 0),
-                new Segment("getFlower", Paths.line(flowerApproach, flower).tangent(), 2000),
-                new Segment("backShootAudience", Paths.curve(flower, new Pose(28.669994346782882, 48.879040712479735), finalAudienceShot)
-                        .reverseTangent(), 1200),
-                new Segment("park", Paths.curve(finalAudienceShot, new Pose(26.842044778066136, 31.567987908589163), park)
-                        .tangent(), 0)
+                new Segment("goToGarden", Paths.line(START, garden).linear(START, garden)),
+                new Segment("goBackShootCheck", Paths.line(garden, START).reverseTangent()),
+                new Segment("goToOtherSideShoot", Paths.curve(START, new Pose(8, 105), otherSide)
+                        .linear(START, otherSide)),
+                new Segment("rotatetoshoot", slowTurn(otherSide, firstShot)),
+                new Segment("rotatetointake", slowTurn(firstShot, intakeApproach)),
+                new Segment("getFlowerShoot", Paths.line(intakeApproach, flower).tangent()),
+                new Segment("backup", Paths.line(flower, backup).reverseTangent()),
+                new Segment("confirmintake", Paths.line(confirmIntakeStart, confirmIntake)
+                        .linear(confirmIntakeStart, confirmIntake)),
+                new Segment("rotatetoshootpos", slowTurn(confirmIntake, finalShot)),
+                new Segment("park", Paths.curve(finalShot, new Pose(46.8906, 106.9645), park).linear(finalShot, park))
         };
+    }
+
+    private static Path slowTurn(Pose start, Pose end) {
+        return Paths.line(start, end).linear(start, end)
+                .with(Constants.foresightConfig.maxVelocityConstraint.at(TURN_SPEED_IN_PER_SEC));
     }
 
     private static final class Segment {
         private final String name;
         private final Path path;
-        private final long waitAfterMs;
         private final long timeoutMs;
 
-        private Segment(String name, Path path, long waitAfterMs) {
+        private Segment(String name, Path path) {
             this.name = name;
             this.path = path;
-            this.waitAfterMs = waitAfterMs;
             this.timeoutMs = AutoDrive.timeoutMs(path);
         }
     }
