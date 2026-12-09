@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit;
 @TeleOp(name = "23382 Teleop")
 public class teleop extends OpMode {
 
-    private static final double FEEDER_FORWARD_POWER = 0.70;
+    private static final double FEEDER_FORWARD_POWER = 0.78;
     private static final double FEEDER_REVERSE_POWER = -1.0;
     private static final long TURRET_SETTLE_NS = TimeUnit.MILLISECONDS.toNanos(700);
     private static final long POSE_RESET_RETRY_NS = TimeUnit.MILLISECONDS.toNanos(500);

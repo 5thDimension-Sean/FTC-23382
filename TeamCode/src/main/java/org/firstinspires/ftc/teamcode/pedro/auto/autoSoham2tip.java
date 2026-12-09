@@ -28,6 +28,7 @@ public class autoSoham2tip extends OpMode {
     private static final long GARDEN_PICKUP_WAIT_MS = 1000;
     private static final long SHOT_WINDOW_MS = 4000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
+    private static final double FEEDER_POWER = 0.78;
     private static final double OTHER_SIDE_FLYWHEEL_TARGET_TPS = 1500;
     private static final double FINAL_SHOT_FLYWHEEL_TARGET_TPS = 1450;
     private static final double FLOWER_LEFT_SHIFT_IN = 6.0;
@@ -158,7 +159,7 @@ public class autoSoham2tip extends OpMode {
         boolean shouldFeed = shotReady && atShotHeading;
         if (shouldFeed != feeding) {
             turret.moveBlocker(shouldFeed ? "open" : "close");
-            intake.setFeederPower(shouldFeed ? 1 : 0);
+            intake.setFeederPower(shouldFeed ? FEEDER_POWER : 0);
             feeding = shouldFeed;
         }
         intake.setPowerGradual(feeding || keepIntakingAfterShot ? 1 : 0);
