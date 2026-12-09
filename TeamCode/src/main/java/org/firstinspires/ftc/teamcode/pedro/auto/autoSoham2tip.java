@@ -22,6 +22,7 @@ public class autoSoham2tip extends OpMode {
     private static final String GARDEN_SEGMENT = "goToGarden";
     private static final String HIVE_CHECK_SEGMENT = "goBackShootCheck";
     private static final String OTHER_SIDE_SEGMENT = "goToOtherSideShoot";
+    private static final String FLOWER_PICKUP_SEGMENT = "getFlowerShoot";
     private static final String FINAL_SHOOT_APPROACH_SEGMENT = "rotatetoshootpos";
     private static final String OTHER_SIDE_SHOT = "Other-side shot";
     private static final long SHOT_WINDOW_MS = 3000;
@@ -178,7 +179,7 @@ public class autoSoham2tip extends OpMode {
     private void startSegment() {
         Segment segment = route[segmentIndex];
         RobotLog.ii("Soham2tip", "Starting %s at %s", segment.name, follower.pose());
-        if (OTHER_SIDE_SEGMENT.equals(segment.name)) {
+        if (FLOWER_PICKUP_SEGMENT.equals(segment.name)) {
             matchLoader.position("down");
         } else if (FINAL_SHOOT_APPROACH_SEGMENT.equals(segment.name)) {
             matchLoader.position("drive");
@@ -244,7 +245,7 @@ public class autoSoham2tip extends OpMode {
                 new Segment(HIVE_CHECK_SEGMENT, Paths.line(garden, START).reverseTangent()),
                 new Segment(OTHER_SIDE_SEGMENT, Paths.curve(START, new Pose(8, 105), otherSide)
                         .linear(START, otherSide)),
-                new Segment("getFlowerShoot", Paths.line(otherSide, flower).tangent()),
+                new Segment(FLOWER_PICKUP_SEGMENT, Paths.line(otherSide, flower).tangent()),
                 new Segment("backup", Paths.line(flower, backup).reverseTangent()),
                 new Segment("confirmintake", Paths.line(confirmIntakeStart, confirmIntake)
                         .linear(confirmIntakeStart, confirmIntake)),
