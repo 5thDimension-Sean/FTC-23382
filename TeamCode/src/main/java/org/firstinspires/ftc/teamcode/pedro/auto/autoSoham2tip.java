@@ -71,6 +71,7 @@ public class autoSoham2tip extends OpMode {
     @Override
     public void start() {
         Constants.setTeleOpAutoAlliance(Constants.colorRight);
+        matchLoader.position("drive");
         startShot("Preload", START.heading(), Constants.flywheelTargetTps(START));
     }
 
@@ -116,7 +117,6 @@ public class autoSoham2tip extends OpMode {
         shotHeading = heading;
         shotTargetTps = targetTps;
         shotReady = false;
-        matchLoader.position("down");
         segmentTimer.reset();
         RobotLog.ii("Soham2tip", "Starting %s at %s, flywheel target %.0f", name, follower.pose(), targetTps);
     }
@@ -205,6 +205,7 @@ public class autoSoham2tip extends OpMode {
     private void finishSegment(Segment segment) {
         segmentIndex++;
         if (OTHER_SIDE_SEGMENT.equals(segment.name)) {
+            matchLoader.position("down");
             startShot("Other-side shot", segment.path.endPose().heading(), SCORER_SIDE_FLYWHEEL_TARGET_TPS);
         } else if (segmentIndex < route.length) {
             startSegment();
