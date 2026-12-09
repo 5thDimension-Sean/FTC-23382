@@ -19,22 +19,24 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 public class autoSoham2tip extends OpMode {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     private static final Pose START = DEGREES.of(33, 6.75, 180);
+    private static final Pose FINAL_SHOT_POSE = DEGREES.of(61.0593, 129.4103, 270);
     private static final String GARDEN_SEGMENT = "goToGarden";
     private static final String HIVE_CHECK_SEGMENT = "goBackShootCheck";
     private static final String OTHER_SIDE_SEGMENT = "goToOtherSideShoot";
-    private static final String FLOWER_PICKUP_SEGMENT = "getFlowerShoot";
     private static final String FINAL_SHOOT_APPROACH_SEGMENT = "rotatetoshootpos";
     private static final String OTHER_SIDE_SHOT = "Other-side shot";
     private static final long GARDEN_PICKUP_WAIT_MS = 1000;
     private static final long SHOT_WINDOW_MS = 4000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
+    private static final long FINAL_TURN_TIMEOUT_MS = 3000;
     private static final double FEEDER_POWER = 0.78;
-    private static final double OTHER_SIDE_FLYWHEEL_TARGET_TPS = 1500;
+    private static final double OTHER_SIDE_FLYWHEEL_TARGET_TPS = 1475;
     private static final double FINAL_SHOT_FLYWHEEL_TARGET_TPS = 1450;
     private static final double FLOWER_LEFT_SHIFT_IN = 6.0;
-    private static final double TURN_SPEED_IN_PER_SEC = 9.0;
+    private static final double FLOWER_EXTRA_APPROACH_IN = 2.0;
     private static final double CONFIRM_INTAKE_END_PROGRESS_TOLERANCE = 0.05;
     private static final double HEADING_TOLERANCE = Math.toRadians(8);
+    private static final double FINAL_TURN_SETTLE_RATE = Math.toRadians(20);
 
     private final ElapsedTime segmentTimer = new ElapsedTime();
     private final turret turret = new turret();
@@ -46,6 +48,7 @@ public class autoSoham2tip extends OpMode {
     private boolean shotReady;
     private boolean feeding;
     private boolean waitingAtGarden;
+    private boolean turningForFinalShot;
     private boolean keepIntakingAfterShot;
     private Follower follower;
     private Segment[] route;
@@ -185,9 +188,7 @@ public class autoSoham2tip extends OpMode {
     private void startSegment() {
         Segment segment = route[segmentIndex];
         RobotLog.ii("Soham2tip", "Starting %s at %s", segment.name, follower.pose());
-        if (FLOWER_PICKUP_SEGMENT.equals(segment.name)) {
-            matchLoader.position("down");
-        } else if (FINAL_SHOOT_APPROACH_SEGMENT.equals(segment.name)) {
+        if (FINAL_SHOOT_APPROACH_SEGMENT.equals(segment.name)) {
             matchLoader.position("drive");
         }
         follower.follow(segment.path);
@@ -195,7 +196,9 @@ public class autoSoham2tip extends OpMode {
     }
 
     private void updateSegment(Segment segment, boolean targetHiveUpright) {
-        if (waitingAtGarden) {
+        if (turningForFinalShot) {
+            updateFinalTurn(segment);
+        } else if (waitingAtGarden) {
             telemetry.addData("Garden pickup", "Holding with intake on");
             if (segmentTimer.milliseconds() >= GARDEN_PICKUP_WAIT_MS) {
                 waitingAtGarden = false;
@@ -211,6 +214,13 @@ public class autoSoham2tip extends OpMode {
                 RobotLog.ii("Soham2tip", "Holding at garden for %d ms with intake on", GARDEN_PICKUP_WAIT_MS);
                 return;
             }
+            if (FINAL_SHOOT_APPROACH_SEGMENT.equals(segment.name)) {
+                turningForFinalShot = true;
+                follower.hold(FINAL_SHOT_POSE);
+                segmentTimer.reset();
+                RobotLog.ii("Soham2tip", "Starting final turn at %s", follower.pose());
+                return;
+            }
             if (HIVE_CHECK_SEGMENT.equals(segment.name)) {
                 recordAudienceHiveCheck(targetHiveUpright);
             }
@@ -221,6 +231,25 @@ public class autoSoham2tip extends OpMode {
             AutoDrive.stopTimedOutPath(follower, segment.path, segment.timeoutMs);
         } else if (GARDEN_SEGMENT.equals(segment.name) || keepIntakingAfterShot) {
             intake.setPowerGradual(1);
+        }
+    }
+
+    private void updateFinalTurn(Segment segment) {
+        Pose pose = follower.pose();
+        double turnError = Math.IEEEremainder(FINAL_SHOT_POSE.heading() - pose.heading(), 2 * Math.PI);
+        telemetry.addData("Final turn remaining (deg)", "%.1f", Math.toDegrees(turnError));
+        intake.setPowerGradual(1);
+        if (Math.abs(turnError) <= HEADING_TOLERANCE
+                && Math.abs(follower.velocity().omega) <= FINAL_TURN_SETTLE_RATE) {
+            turningForFinalShot = false;
+            finishSegment(segment);
+        } else if (segmentTimer.milliseconds() >= FINAL_TURN_TIMEOUT_MS) {
+            stopReason = "Final turn timed out";
+            RobotLog.ww("Soham2tip", "%s at %s with %.1f deg remaining",
+                    stopReason, pose, Math.toDegrees(turnError));
+            follower.stop();
+            follower.drivetrain.stop(true);
+            intake.stop();
         }
     }
 
@@ -238,9 +267,10 @@ public class autoSoham2tip extends OpMode {
     private void finishSegment(Segment segment) {
         segmentIndex++;
         if (OTHER_SIDE_SEGMENT.equals(segment.name)) {
+            matchLoader.position("down");
             startShot(OTHER_SIDE_SHOT, segment.path.endPose().heading(), OTHER_SIDE_FLYWHEEL_TARGET_TPS);
         } else if (FINAL_SHOOT_APPROACH_SEGMENT.equals(segment.name)) {
-            startShot("Final shot", segment.path.endPose().heading(), FINAL_SHOT_FLYWHEEL_TARGET_TPS);
+            startShot("Final shot", FINAL_SHOT_POSE.heading(), FINAL_SHOT_FLYWHEEL_TARGET_TPS);
         } else if (segmentIndex < route.length) {
             startSegment();
         } else {
@@ -249,15 +279,14 @@ public class autoSoham2tip extends OpMode {
     }
 
     private static Segment[] buildRoute() {
-        Pose garden = DEGREES.of(10, 6.75, 180);
+        Pose garden = DEGREES.of(9, 6.75, 180);
         Pose otherSide = DEGREES.of(47.0583, 123.2779, 90);
         // At 90 degrees, robot-left is toward smaller field X.
         Pose flowerApproach = new Pose(otherSide.x() - FLOWER_LEFT_SHIFT_IN, otherSide.y(), otherSide.heading());
-        Pose flower = DEGREES.of(46.8989 - FLOWER_LEFT_SHIFT_IN, 130.3053, 91.2994);
+        Pose flower = DEGREES.of(46.8989 - FLOWER_LEFT_SHIFT_IN, 130.3053 + FLOWER_EXTRA_APPROACH_IN, 91.2994);
         Pose backup = DEGREES.of(47.0332 - FLOWER_LEFT_SHIFT_IN, 122.4834, 90.9839);
         Pose confirmIntakeStart = DEGREES.of(47.0332 - FLOWER_LEFT_SHIFT_IN, 122.4834, 90);
-        Pose confirmIntake = DEGREES.of(46.2678 - FLOWER_LEFT_SHIFT_IN, 129.5692, 90);
-        Pose finalShot = DEGREES.of(61.0593, 129.4103, 270);
+        Pose confirmIntake = DEGREES.of(46.2678 - FLOWER_LEFT_SHIFT_IN, 129.5692 + FLOWER_EXTRA_APPROACH_IN, 90);
         Pose park = DEGREES.of(10.7219, 116.3416, 270);
 
         return new Segment[] {
@@ -266,19 +295,16 @@ public class autoSoham2tip extends OpMode {
                 new Segment(OTHER_SIDE_SEGMENT, Paths.curve(START, new Pose(8, 105), otherSide)
                         .linear(START, otherSide)),
                 new Segment("alignToFlower", Paths.line(otherSide, flowerApproach).constant(otherSide)),
-                new Segment(FLOWER_PICKUP_SEGMENT, Paths.line(flowerApproach, flower).tangent()),
+                new Segment("getFlowerShoot", Paths.line(flowerApproach, flower).tangent()),
                 new Segment("backup", Paths.line(flower, backup).reverseTangent()),
                 new Segment("confirmintake", Paths.line(confirmIntakeStart, confirmIntake)
                         .linear(confirmIntakeStart, confirmIntake)
                         .with(Constants.foresightConfig.parametricTConstraint.at(CONFIRM_INTAKE_END_PROGRESS_TOLERANCE))),
-                new Segment(FINAL_SHOOT_APPROACH_SEGMENT, slowTurn(confirmIntake, finalShot)),
-                new Segment("park", Paths.curve(finalShot, new Pose(46.8906, 106.9645), park).linear(finalShot, park))
+                new Segment(FINAL_SHOOT_APPROACH_SEGMENT, Paths.line(confirmIntake, FINAL_SHOT_POSE)
+                        .constant(confirmIntake)),
+                new Segment("park", Paths.curve(FINAL_SHOT_POSE, new Pose(46.8906, 106.9645), park)
+                        .linear(FINAL_SHOT_POSE, park))
         };
-    }
-
-    private static Path slowTurn(Pose start, Pose end) {
-        return Paths.line(start, end).linear(start, end)
-                .with(Constants.foresightConfig.maxVelocityConstraint.at(TURN_SPEED_IN_PER_SEC));
     }
 
     private static final class Segment {
