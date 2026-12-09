@@ -25,11 +25,12 @@ public class autoSoham2tip extends OpMode {
     private static final String FLOWER_PICKUP_SEGMENT = "getFlowerShoot";
     private static final String FINAL_SHOOT_APPROACH_SEGMENT = "rotatetoshootpos";
     private static final String OTHER_SIDE_SHOT = "Other-side shot";
+    private static final long GARDEN_PICKUP_WAIT_MS = 1000;
     private static final long SHOT_WINDOW_MS = 4000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
     private static final double OTHER_SIDE_FLYWHEEL_TARGET_TPS = 1500;
     private static final double FINAL_SHOT_FLYWHEEL_TARGET_TPS = 1450;
-    private static final double GARDEN_SPEED_IN_PER_SEC = 20.0;
+    private static final double FLOWER_LEFT_SHIFT_IN = 6.0;
     private static final double TURN_SPEED_IN_PER_SEC = 9.0;
     private static final double CONFIRM_INTAKE_END_PROGRESS_TOLERANCE = 0.05;
     private static final double HEADING_TOLERANCE = Math.toRadians(8);
@@ -43,6 +44,7 @@ public class autoSoham2tip extends OpMode {
     private double shotTargetTps;
     private boolean shotReady;
     private boolean feeding;
+    private boolean waitingAtGarden;
     private boolean keepIntakingAfterShot;
     private Follower follower;
     private Segment[] route;
@@ -192,9 +194,21 @@ public class autoSoham2tip extends OpMode {
     }
 
     private void updateSegment(Segment segment, boolean targetHiveUpright) {
-        if (!follower.isBusy()) {
-            if (GARDEN_SEGMENT.equals(segment.name)) {
+        if (waitingAtGarden) {
+            telemetry.addData("Garden pickup", "Holding with intake on");
+            if (segmentTimer.milliseconds() >= GARDEN_PICKUP_WAIT_MS) {
+                waitingAtGarden = false;
                 intake.stop();
+                finishSegment(segment);
+            } else {
+                intake.setPowerGradual(1);
+            }
+        } else if (!follower.isBusy()) {
+            if (GARDEN_SEGMENT.equals(segment.name)) {
+                waitingAtGarden = true;
+                segmentTimer.reset();
+                RobotLog.ii("Soham2tip", "Holding at garden for %d ms with intake on", GARDEN_PICKUP_WAIT_MS);
+                return;
             }
             if (HIVE_CHECK_SEGMENT.equals(segment.name)) {
                 recordAudienceHiveCheck(targetHiveUpright);
@@ -236,20 +250,22 @@ public class autoSoham2tip extends OpMode {
     private static Segment[] buildRoute() {
         Pose garden = DEGREES.of(10, 6.75, 180);
         Pose otherSide = DEGREES.of(47.0583, 123.2779, 90);
-        Pose flower = DEGREES.of(46.8989, 130.3053, 91.2994);
-        Pose backup = DEGREES.of(47.0332, 122.4834, 90.9839);
-        Pose confirmIntakeStart = DEGREES.of(47.0332, 122.4834, 90);
-        Pose confirmIntake = DEGREES.of(46.2678, 129.5692, 90);
+        // At 90 degrees, robot-left is toward smaller field X.
+        Pose flowerApproach = new Pose(otherSide.x() - FLOWER_LEFT_SHIFT_IN, otherSide.y(), otherSide.heading());
+        Pose flower = DEGREES.of(46.8989 - FLOWER_LEFT_SHIFT_IN, 130.3053, 91.2994);
+        Pose backup = DEGREES.of(47.0332 - FLOWER_LEFT_SHIFT_IN, 122.4834, 90.9839);
+        Pose confirmIntakeStart = DEGREES.of(47.0332 - FLOWER_LEFT_SHIFT_IN, 122.4834, 90);
+        Pose confirmIntake = DEGREES.of(46.2678 - FLOWER_LEFT_SHIFT_IN, 129.5692, 90);
         Pose finalShot = DEGREES.of(61.0593, 129.4103, 270);
         Pose park = DEGREES.of(10.7219, 116.3416, 270);
 
         return new Segment[] {
-                new Segment(GARDEN_SEGMENT, Paths.line(START, garden).linear(START, garden)
-                        .with(Constants.foresightConfig.maxVelocityConstraint.at(GARDEN_SPEED_IN_PER_SEC))),
+                new Segment(GARDEN_SEGMENT, Paths.line(START, garden).linear(START, garden)),
                 new Segment(HIVE_CHECK_SEGMENT, Paths.line(garden, START).reverseTangent()),
                 new Segment(OTHER_SIDE_SEGMENT, Paths.curve(START, new Pose(8, 105), otherSide)
                         .linear(START, otherSide)),
-                new Segment(FLOWER_PICKUP_SEGMENT, Paths.line(otherSide, flower).tangent()),
+                new Segment("alignToFlower", Paths.line(otherSide, flowerApproach).constant(otherSide)),
+                new Segment(FLOWER_PICKUP_SEGMENT, Paths.line(flowerApproach, flower).tangent()),
                 new Segment("backup", Paths.line(flower, backup).reverseTangent()),
                 new Segment("confirmintake", Paths.line(confirmIntakeStart, confirmIntake)
                         .linear(confirmIntakeStart, confirmIntake)
