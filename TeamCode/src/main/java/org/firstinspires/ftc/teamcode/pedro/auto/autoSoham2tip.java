@@ -25,9 +25,11 @@ public class autoSoham2tip extends OpMode {
     private static final String FLOWER_PICKUP_SEGMENT = "getFlowerShoot";
     private static final String FINAL_SHOOT_APPROACH_SEGMENT = "rotatetoshootpos";
     private static final String OTHER_SIDE_SHOT = "Other-side shot";
-    private static final long SHOT_WINDOW_MS = 3000;
+    private static final long SHOT_WINDOW_MS = 4000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
-    private static final double SCORER_SIDE_FLYWHEEL_TARGET_TPS = 1450;
+    private static final double OTHER_SIDE_FLYWHEEL_TARGET_TPS = 1500;
+    private static final double FINAL_SHOT_FLYWHEEL_TARGET_TPS = 1450;
+    private static final double GARDEN_SPEED_IN_PER_SEC = 20.0;
     private static final double TURN_SPEED_IN_PER_SEC = 9.0;
     private static final double CONFIRM_INTAKE_END_PROGRESS_TOLERANCE = 0.05;
     private static final double HEADING_TOLERANCE = Math.toRadians(8);
@@ -221,9 +223,9 @@ public class autoSoham2tip extends OpMode {
     private void finishSegment(Segment segment) {
         segmentIndex++;
         if (OTHER_SIDE_SEGMENT.equals(segment.name)) {
-            startShot(OTHER_SIDE_SHOT, segment.path.endPose().heading(), SCORER_SIDE_FLYWHEEL_TARGET_TPS);
+            startShot(OTHER_SIDE_SHOT, segment.path.endPose().heading(), OTHER_SIDE_FLYWHEEL_TARGET_TPS);
         } else if (FINAL_SHOOT_APPROACH_SEGMENT.equals(segment.name)) {
-            startShot("Final shot", segment.path.endPose().heading(), SCORER_SIDE_FLYWHEEL_TARGET_TPS);
+            startShot("Final shot", segment.path.endPose().heading(), FINAL_SHOT_FLYWHEEL_TARGET_TPS);
         } else if (segmentIndex < route.length) {
             startSegment();
         } else {
@@ -242,7 +244,8 @@ public class autoSoham2tip extends OpMode {
         Pose park = DEGREES.of(10.7219, 116.3416, 270);
 
         return new Segment[] {
-                new Segment(GARDEN_SEGMENT, Paths.line(START, garden).linear(START, garden)),
+                new Segment(GARDEN_SEGMENT, Paths.line(START, garden).linear(START, garden)
+                        .with(Constants.foresightConfig.maxVelocityConstraint.at(GARDEN_SPEED_IN_PER_SEC))),
                 new Segment(HIVE_CHECK_SEGMENT, Paths.line(garden, START).reverseTangent()),
                 new Segment(OTHER_SIDE_SEGMENT, Paths.curve(START, new Pose(8, 105), otherSide)
                         .linear(START, otherSide)),
