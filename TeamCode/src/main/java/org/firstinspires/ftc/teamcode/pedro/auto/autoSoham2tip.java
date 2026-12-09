@@ -29,6 +29,7 @@ public class autoSoham2tip extends OpMode {
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
     private static final double SCORER_SIDE_FLYWHEEL_TARGET_TPS = 1450;
     private static final double TURN_SPEED_IN_PER_SEC = 9.0;
+    private static final double CONFIRM_INTAKE_END_PROGRESS_TOLERANCE = 0.05;
     private static final double HEADING_TOLERANCE = Math.toRadians(8);
 
     private final ElapsedTime segmentTimer = new ElapsedTime();
@@ -248,7 +249,8 @@ public class autoSoham2tip extends OpMode {
                 new Segment(FLOWER_PICKUP_SEGMENT, Paths.line(otherSide, flower).tangent()),
                 new Segment("backup", Paths.line(flower, backup).reverseTangent()),
                 new Segment("confirmintake", Paths.line(confirmIntakeStart, confirmIntake)
-                        .linear(confirmIntakeStart, confirmIntake)),
+                        .linear(confirmIntakeStart, confirmIntake)
+                        .with(Constants.foresightConfig.parametricTConstraint.at(CONFIRM_INTAKE_END_PROGRESS_TOLERANCE))),
                 new Segment(FINAL_SHOOT_APPROACH_SEGMENT, slowTurn(confirmIntake, finalShot)),
                 new Segment("park", Paths.curve(finalShot, new Pose(46.8906, 106.9645), park).linear(finalShot, park))
         };
