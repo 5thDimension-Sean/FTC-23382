@@ -12,6 +12,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
 @Autonomous(name = "autoSoham2tip", group = "Test", preselectTeleOp = "23382 Teleop")
@@ -20,16 +21,21 @@ public class autoSoham2tip extends OpMode {
     private static final Pose START = DEGREES.of(33, 6.75, 180);
     private static final String GARDEN_SEGMENT = "goToGarden";
     private static final String HIVE_CHECK_SEGMENT = "goBackShootCheck";
-    private static final long PRELOAD_WINDOW_MS = 3000;
-    private static final long PRELOAD_READY_TIMEOUT_MS = 2500;
+    private static final String OTHER_SIDE_SEGMENT = "goToOtherSideShoot";
+    private static final long SHOT_WINDOW_MS = 3000;
+    private static final long SHOT_READY_TIMEOUT_MS = 2500;
+    private static final double SCORER_SIDE_FLYWHEEL_TARGET_TPS = 1450;
     private static final double TURN_SPEED_IN_PER_SEC = 9.0;
     private static final double HEADING_TOLERANCE = Math.toRadians(8);
 
     private final ElapsedTime segmentTimer = new ElapsedTime();
     private final turret turret = new turret();
     private final intake intake = new intake();
-    private boolean preloadActive;
-    private boolean preloadReady;
+    private final loader matchLoader = new loader();
+    private String shotName;
+    private double shotHeading;
+    private double shotTargetTps;
+    private boolean shotReady;
     private boolean feeding;
     private Follower follower;
     private Segment[] route;
@@ -40,6 +46,7 @@ public class autoSoham2tip extends OpMode {
     @Override
     public void init() {
         Constants.selectedTeam = Constants.colorRight;
+        matchLoader.init(hardwareMap);
         intake.init(hardwareMap);
         intake.stop();
         turret.init(hardwareMap);
@@ -64,8 +71,7 @@ public class autoSoham2tip extends OpMode {
     @Override
     public void start() {
         Constants.setTeleOpAutoAlliance(Constants.colorRight);
-        preloadActive = true;
-        segmentTimer.reset();
+        startShot("Preload", START.heading(), Constants.flywheelTargetTps(START));
     }
 
     @Override
@@ -73,8 +79,8 @@ public class autoSoham2tip extends OpMode {
         follower.update();
         Pose pose = follower.pose();
         boolean targetHiveUpright = updateTurretTracking(pose);
-        if (preloadActive) {
-            updatePreload(pose);
+        if (shotName != null) {
+            updateShot(pose);
         } else if (stopReason != null) {
             telemetry.addData("Route stopped at", route[segmentIndex].name);
             telemetry.addData("Reason", stopReason);
@@ -97,50 +103,60 @@ public class autoSoham2tip extends OpMode {
             follower.stop();
             follower.drivetrain.stop(true);
         }
-        if (preloadActive) {
-            stopPreload();
+        if (shotName != null) {
+            stopShot();
         } else {
             intake.stop();
         }
         turret.stopTracking();
     }
 
-    private void updatePreload(Pose pose) {
+    private void startShot(String name, double heading, double targetTps) {
+        shotName = name;
+        shotHeading = heading;
+        shotTargetTps = targetTps;
+        shotReady = false;
+        matchLoader.position("down");
+        segmentTimer.reset();
+        RobotLog.ii("Soham2tip", "Starting %s at %s, flywheel target %.0f", name, follower.pose(), targetTps);
+    }
+
+    private void updateShot(Pose pose) {
         double elapsedMs = segmentTimer.milliseconds();
-        if (elapsedMs >= PRELOAD_WINDOW_MS) {
-            RobotLog.ii("Soham2tip", "Preload window ended, ready=%s", preloadReady);
-            stopPreload();
+        if (elapsedMs >= SHOT_WINDOW_MS) {
+            RobotLog.ii("Soham2tip", "%s window ended, ready=%s", shotName, shotReady);
+            stopShot();
             startSegment();
             return;
         }
 
-        turret.setFlywheelVelocity(Constants.flywheelTargetTps(pose));
+        turret.setFlywheelVelocity(shotTargetTps);
         double flywheelVelocity = turret.getFlywheelVelocity();
-        // Red Corner qualifies its preload using the start heading and minimum flywheel speed.
-        double headingError = Math.IEEEremainder(START.heading() - pose.heading(), 2 * Math.PI);
-        boolean atStartHeading = Math.abs(headingError) <= HEADING_TOLERANCE;
-        if (elapsedMs <= PRELOAD_READY_TIMEOUT_MS && atStartHeading
+        double headingError = Math.IEEEremainder(shotHeading - pose.heading(), 2 * Math.PI);
+        boolean atShotHeading = Math.abs(headingError) <= HEADING_TOLERANCE;
+        if (elapsedMs <= SHOT_READY_TIMEOUT_MS && atShotHeading
                 && flywheelVelocity >= Constants.FLYWHEEL_MIN_FEED_TPS) {
-            preloadReady = true;
+            shotReady = true;
         }
 
-        boolean shouldFeed = preloadReady && atStartHeading;
+        boolean shouldFeed = shotReady && atShotHeading;
         if (shouldFeed != feeding) {
             turret.moveBlocker(shouldFeed ? "open" : "close");
             intake.setFeederPower(shouldFeed ? 1 : 0);
             feeding = shouldFeed;
         }
         intake.setPowerGradual(feeding ? 1 : 0);
-        telemetry.addData("Preload", feeding ? "Feeding" : "Waiting for shot readiness");
+        telemetry.addData(shotName, feeding ? "Feeding" : "Waiting for shot readiness");
         telemetry.addData("Flywheel (ticks/s)", "%.0f", flywheelVelocity);
     }
 
-    private void stopPreload() {
+    private void stopShot() {
         turret.moveBlocker("close");
         intake.stop();
         turret.setFlywheelVelocity(0);
+        matchLoader.position("drive");
         feeding = false;
-        preloadActive = false;
+        shotName = null;
     }
 
     private boolean updateTurretTracking(Pose pose) {
@@ -165,7 +181,7 @@ public class autoSoham2tip extends OpMode {
             if (HIVE_CHECK_SEGMENT.equals(segment.name)) {
                 recordAudienceHiveCheck(targetHiveUpright);
             }
-            advanceSegment();
+            finishSegment(segment);
         } else if (segmentTimer.milliseconds() >= segment.timeoutMs) {
             intake.stop();
             stopReason = "Drive timed out";
@@ -186,9 +202,11 @@ public class autoSoham2tip extends OpMode {
         RobotLog.ii("Soham2tip", "Audience Hive at %s: %s", HIVE_CHECK_SEGMENT, hiveCheckStatus);
     }
 
-    private void advanceSegment() {
+    private void finishSegment(Segment segment) {
         segmentIndex++;
-        if (segmentIndex < route.length) {
+        if (OTHER_SIDE_SEGMENT.equals(segment.name)) {
+            startShot("Other-side shot", segment.path.endPose().heading(), SCORER_SIDE_FLYWHEEL_TARGET_TPS);
+        } else if (segmentIndex < route.length) {
             startSegment();
         }
     }
@@ -206,7 +224,7 @@ public class autoSoham2tip extends OpMode {
         return new Segment[] {
                 new Segment(GARDEN_SEGMENT, Paths.line(START, garden).linear(START, garden)),
                 new Segment(HIVE_CHECK_SEGMENT, Paths.line(garden, START).reverseTangent()),
-                new Segment("goToOtherSideShoot", Paths.curve(START, new Pose(8, 105), otherSide)
+                new Segment(OTHER_SIDE_SEGMENT, Paths.curve(START, new Pose(8, 105), otherSide)
                         .linear(START, otherSide)),
                 new Segment("getFlowerShoot", Paths.line(otherSide, flower).tangent()),
                 new Segment("backup", Paths.line(flower, backup).reverseTangent()),
