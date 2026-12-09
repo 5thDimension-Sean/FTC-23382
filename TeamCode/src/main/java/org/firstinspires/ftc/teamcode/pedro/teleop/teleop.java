@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit;
 @TeleOp(name = "23382 Teleop")
 public class teleop extends OpMode {
 
-    private static final double FEEDER_POWER = 1.0;
+    private static final double FEEDER_FORWARD_POWER = 0.70;
+    private static final double FEEDER_REVERSE_POWER = -1.0;
     private static final long TURRET_SETTLE_NS = TimeUnit.MILLISECONDS.toNanos(700);
     private static final long POSE_RESET_RETRY_NS = TimeUnit.MILLISECONDS.toNanos(500);
     private static final int[] RESET_SWEEP_DEGREES = {0, 30, 60, 90, 120, 90, 60, 30,
@@ -157,7 +158,7 @@ public class teleop extends OpMode {
         boolean forwardRequested = !reversing && feederEnabled && blockerOpen;
         feedingForward = forwardRequested
                 && (feedingForward || flywheelVelocity >= Constants.FLYWHEEL_MIN_FEED_TPS);
-        double feederPower = reversing ? -FEEDER_POWER : (feedingForward ? FEEDER_POWER : 0);
+        double feederPower = reversing ? FEEDER_REVERSE_POWER : (feedingForward ? FEEDER_FORWARD_POWER : 0);
         intake.setFeederPower(feederPower);
         if (reversing) {
             intake.setPowerGradual(-1);
