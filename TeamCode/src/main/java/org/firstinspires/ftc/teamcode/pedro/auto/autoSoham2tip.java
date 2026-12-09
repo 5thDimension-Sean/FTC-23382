@@ -38,6 +38,7 @@ public class autoSoham2tip extends OpMode {
     private double shotTargetTps;
     private boolean shotReady;
     private boolean feeding;
+    private boolean keepIntakingAfterShot;
     private Follower follower;
     private Segment[] route;
     private int segmentIndex;
@@ -107,9 +108,8 @@ public class autoSoham2tip extends OpMode {
         }
         if (shotName != null) {
             stopShot();
-        } else {
-            intake.stop();
         }
+        intake.stop();
         turret.stopTracking();
     }
 
@@ -127,6 +127,11 @@ public class autoSoham2tip extends OpMode {
         if (elapsedMs >= SHOT_WINDOW_MS) {
             RobotLog.ii("Soham2tip", "%s window ended, ready=%s", shotName, shotReady);
             stopShot();
+            if (keepIntakingAfterShot) {
+                intake.setPowerGradual(1);
+            } else {
+                intake.stop();
+            }
             startSegment();
             return;
         }
@@ -153,7 +158,7 @@ public class autoSoham2tip extends OpMode {
 
     private void stopShot() {
         turret.moveBlocker("close");
-        intake.stop();
+        intake.setFeederPower(0);
         turret.setFlywheelVelocity(0);
         feeding = false;
         shotName = null;
@@ -191,7 +196,7 @@ public class autoSoham2tip extends OpMode {
             intake.stop();
             stopReason = "Drive timed out";
             AutoDrive.stopTimedOutPath(follower, segment.path, segment.timeoutMs);
-        } else if (GARDEN_SEGMENT.equals(segment.name)) {
+        } else if (GARDEN_SEGMENT.equals(segment.name) || keepIntakingAfterShot) {
             intake.setPowerGradual(1);
         }
     }
@@ -210,9 +215,12 @@ public class autoSoham2tip extends OpMode {
     private void finishSegment(Segment segment) {
         segmentIndex++;
         if (OTHER_SIDE_SEGMENT.equals(segment.name)) {
+            keepIntakingAfterShot = true;
             startShot("Other-side shot", segment.path.endPose().heading(), SCORER_SIDE_FLYWHEEL_TARGET_TPS);
         } else if (segmentIndex < route.length) {
             startSegment();
+        } else {
+            intake.stop();
         }
     }
 
