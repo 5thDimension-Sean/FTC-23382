@@ -22,6 +22,7 @@ public class autoSoham2tip extends OpMode {
     private static final String GARDEN_SEGMENT = "goToGarden";
     private static final String HIVE_CHECK_SEGMENT = "goBackShootCheck";
     private static final String OTHER_SIDE_SEGMENT = "goToOtherSideShoot";
+    private static final String FINAL_SHOOT_APPROACH_SEGMENT = "rotatetoshootpos";
     private static final long SHOT_WINDOW_MS = 3000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
     private static final double SCORER_SIDE_FLYWHEEL_TARGET_TPS = 1450;
@@ -154,7 +155,6 @@ public class autoSoham2tip extends OpMode {
         turret.moveBlocker("close");
         intake.stop();
         turret.setFlywheelVelocity(0);
-        matchLoader.position("drive");
         feeding = false;
         shotName = null;
     }
@@ -169,6 +169,11 @@ public class autoSoham2tip extends OpMode {
     private void startSegment() {
         Segment segment = route[segmentIndex];
         RobotLog.ii("Soham2tip", "Starting %s at %s", segment.name, follower.pose());
+        if (OTHER_SIDE_SEGMENT.equals(segment.name)) {
+            matchLoader.position("down");
+        } else if (FINAL_SHOOT_APPROACH_SEGMENT.equals(segment.name)) {
+            matchLoader.position("drive");
+        }
         follower.follow(segment.path);
         segmentTimer.reset();
     }
@@ -205,7 +210,6 @@ public class autoSoham2tip extends OpMode {
     private void finishSegment(Segment segment) {
         segmentIndex++;
         if (OTHER_SIDE_SEGMENT.equals(segment.name)) {
-            matchLoader.position("down");
             startShot("Other-side shot", segment.path.endPose().heading(), SCORER_SIDE_FLYWHEEL_TARGET_TPS);
         } else if (segmentIndex < route.length) {
             startSegment();
@@ -231,7 +235,7 @@ public class autoSoham2tip extends OpMode {
                 new Segment("backup", Paths.line(flower, backup).reverseTangent()),
                 new Segment("confirmintake", Paths.line(confirmIntakeStart, confirmIntake)
                         .linear(confirmIntakeStart, confirmIntake)),
-                new Segment("rotatetoshootpos", slowTurn(confirmIntake, finalShot)),
+                new Segment(FINAL_SHOOT_APPROACH_SEGMENT, slowTurn(confirmIntake, finalShot)),
                 new Segment("park", Paths.curve(finalShot, new Pose(46.8906, 106.9645), park).linear(finalShot, park))
         };
     }
