@@ -23,6 +23,7 @@ public class autoSoham2tip extends OpMode {
     private static final String HIVE_CHECK_SEGMENT = "goBackShootCheck";
     private static final String OTHER_SIDE_SEGMENT = "goToOtherSideShoot";
     private static final String FINAL_SHOOT_APPROACH_SEGMENT = "rotatetoshootpos";
+    private static final String OTHER_SIDE_SHOT = "Other-side shot";
     private static final long SHOT_WINDOW_MS = 3000;
     private static final long SHOT_READY_TIMEOUT_MS = 2500;
     private static final double SCORER_SIDE_FLYWHEEL_TARGET_TPS = 1450;
@@ -126,6 +127,9 @@ public class autoSoham2tip extends OpMode {
         double elapsedMs = segmentTimer.milliseconds();
         if (elapsedMs >= SHOT_WINDOW_MS) {
             RobotLog.ii("Soham2tip", "%s window ended, ready=%s", shotName, shotReady);
+            if (OTHER_SIDE_SHOT.equals(shotName)) {
+                keepIntakingAfterShot = true;
+            }
             stopShot();
             if (keepIntakingAfterShot) {
                 intake.setPowerGradual(1);
@@ -151,7 +155,7 @@ public class autoSoham2tip extends OpMode {
             intake.setFeederPower(shouldFeed ? 1 : 0);
             feeding = shouldFeed;
         }
-        intake.setPowerGradual(feeding ? 1 : 0);
+        intake.setPowerGradual(feeding || keepIntakingAfterShot ? 1 : 0);
         telemetry.addData(shotName, feeding ? "Feeding" : "Waiting for shot readiness");
         telemetry.addData("Flywheel (ticks/s)", "%.0f", flywheelVelocity);
     }
@@ -215,8 +219,9 @@ public class autoSoham2tip extends OpMode {
     private void finishSegment(Segment segment) {
         segmentIndex++;
         if (OTHER_SIDE_SEGMENT.equals(segment.name)) {
-            keepIntakingAfterShot = true;
-            startShot("Other-side shot", segment.path.endPose().heading(), SCORER_SIDE_FLYWHEEL_TARGET_TPS);
+            startShot(OTHER_SIDE_SHOT, segment.path.endPose().heading(), SCORER_SIDE_FLYWHEEL_TARGET_TPS);
+        } else if (FINAL_SHOOT_APPROACH_SEGMENT.equals(segment.name)) {
+            startShot("Final shot", segment.path.endPose().heading(), SCORER_SIDE_FLYWHEEL_TARGET_TPS);
         } else if (segmentIndex < route.length) {
             startSegment();
         } else {
