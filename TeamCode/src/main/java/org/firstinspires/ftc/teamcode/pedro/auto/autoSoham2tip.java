@@ -20,6 +20,7 @@ public class autoSoham2tip extends OpMode {
     private static final PoseFactory DEGREES = PoseFactory.degrees();
     private static final Pose START = DEGREES.of(33, 6.75, 180);
     private static final Pose FINAL_SHOT_POSE = DEGREES.of(61.0593, 129.4103, 270);
+    private static final double INIT_TURRET_LEFT_TRIM_DEG = 5.0;
     private static final String HIVE_CHECK_SEGMENT = "goBackShootCheck";
     private static final String OTHER_SIDE_SEGMENT = "goToOtherSideShoot";
     private static final String FINAL_SHOOT_APPROACH_SEGMENT = "rotatetoshootpos";
@@ -78,7 +79,7 @@ public class autoSoham2tip extends OpMode {
     @Override
     public void init_loop() {
         follower.localizer.update();
-        updateTurretTracking(START);
+        updateTurretTracking(START, INIT_TURRET_LEFT_TRIM_DEG);
         telemetry.update();
     }
 
@@ -93,7 +94,7 @@ public class autoSoham2tip extends OpMode {
     public void loop() {
         follower.update();
         Pose pose = follower.pose();
-        boolean targetHiveUpright = updateTurretTracking(pose);
+        boolean targetHiveUpright = updateTurretTracking(pose, 0);
         if (shotName != null) {
             updateShot(pose);
         } else if (stopReason != null) {
@@ -179,9 +180,9 @@ public class autoSoham2tip extends OpMode {
         shotName = null;
     }
 
-    private boolean updateTurretTracking(Pose pose) {
+    private boolean updateTurretTracking(Pose pose, double trimDegrees) {
         boolean audienceSide = pose.y() <= Constants.FIELD_CENTER_IN;
-        turret.aimAtHive(pose, audienceSide, telemetry);
+        turret.aimAtHive(pose, audienceSide, trimDegrees, telemetry);
         telemetry.addData("Hive target", audienceSide ? "Red audience" : "Red scoring table");
         return turret.trackHive(pose, telemetry, audienceSide);
     }

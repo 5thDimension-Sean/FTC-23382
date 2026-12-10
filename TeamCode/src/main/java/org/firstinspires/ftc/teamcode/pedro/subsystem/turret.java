@@ -186,16 +186,20 @@ public class turret {
      */
     public void aimAtGoal(Pose pose, Telemetry telemetry) {
         // Start facing the Hive on the blue line. The red Hive is 25.5 inches to the right.
-        aimAtPoint(pose, 48.0, Constants.isBlue() ? 0.0 : RED_HIVE_LATERAL_OFFSET_IN, telemetry);
+        aimAtPoint(pose, 48.0, Constants.isBlue() ? 0.0 : RED_HIVE_LATERAL_OFFSET_IN, 0, telemetry);
     }
 
     public void aimAtHive(Pose fieldPose, boolean audienceSide, Telemetry telemetry) {
-        Pose target = Constants.hiveCellTarget(audienceSide);
-        Pose pivot = fieldPose.compose(new Pose(Constants.TURRET_PIVOT_FORWARD_IN, Constants.TURRET_PIVOT_LEFT_IN));
-        aimAtPoint(pivot, target.x(), target.y(), telemetry);
+        aimAtHive(fieldPose, audienceSide, 0, telemetry);
     }
 
-    private void aimAtPoint(Pose pose, double goalX, double goalY, Telemetry telemetry) {
+    public void aimAtHive(Pose fieldPose, boolean audienceSide, double trimDegrees, Telemetry telemetry) {
+        Pose target = Constants.hiveCellTarget(audienceSide);
+        Pose pivot = fieldPose.compose(new Pose(Constants.TURRET_PIVOT_FORWARD_IN, Constants.TURRET_PIVOT_LEFT_IN));
+        aimAtPoint(pivot, target.x(), target.y(), trimDegrees, telemetry);
+    }
+
+    private void aimAtPoint(Pose pose, double goalX, double goalY, double trimDegrees, Telemetry telemetry) {
         double fieldBearing = Math.atan2(goalY - pose.y(), goalX - pose.x());
         double heading = pose.heading();
 
@@ -211,7 +215,7 @@ public class turret {
         lastAimNanos = now;
 
         double relative = Math.toDegrees(AngleUnit.normalizeRadians(
-                fieldBearing - (heading + headingRate * AIM_LEAD_SEC)));
+                fieldBearing - (heading + headingRate * AIM_LEAD_SEC))) + trimDegrees;
         // 0.5 points straight ahead. Increasing servo position turns right.
         double target = 0.5 - relative / TURRET_DEGREES_PER_SERVO_UNIT;
         double clipped = limitTurretPosition(target);
