@@ -8,12 +8,15 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
-@TeleOp(name = "Turret Flywheel PIDF Tuner", group = "Calibration")
+@TeleOp(name = "Turret Flywheel PIDF Tuner", group = "Tuners")
 public class TurretFlywheelTuner extends OpMode {
     private final String[] gainNames = {"P", "I", "D", "F"};
-    private final double[] gains = {Constants.TURRET_FLYWHEEL_KP, Constants.TURRET_FLYWHEEL_KI,
-            Constants.TURRET_FLYWHEEL_KD, Constants.TURRET_FLYWHEEL_KF};
+    private final double[] gains = {Constants.TELEOP_FLYWHEEL_KP, Constants.TURRET_FLYWHEEL_KI,
+            Constants.TELEOP_FLYWHEEL_KD, Constants.TELEOP_FLYWHEEL_KF};
     private final turret flywheelControl = new turret();
+    private final TunerRunLog runLog = new TunerRunLog("flywheel",
+            "target_tps", "setpoint_tps", "measured_tps", "error_tps", "kp", "ki", "kd", "kf");
+    private final TunerSteps steps = TunerSteps.forMotor();
     private DcMotorEx flywheel;
     private DcMotor.RunMode previousMode;
     private PIDFCoefficients previousGains;
@@ -29,8 +32,16 @@ public class TurretFlywheelTuner extends OpMode {
         previousMode = flywheel.getMode();
         previousGains = flywheel.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
         flywheelControl.initFlywheel(flywheel);
+        applyGains();
         telemetry.addData("Flywheel motor", "turret");
+        telemetry.addData("Sample peak (ticks/s)", Constants.FLYWHEEL_TARGET_TPS);
         telemetry.update();
+    }
+
+    @Override
+    public void start() {
+        steps.reset();
+        runLog.start();
     }
 
     @Override
@@ -60,7 +71,10 @@ public class TurretFlywheelTuner extends OpMode {
         previousDown = gamepad1.dpad_down;
 
         double target = 0;
-        if (gamepad1.right_bumper) {
+        int phase = steps.update(gamepad1.right_bumper, gamepad1.a);
+        if (phase >= 0) {
+            target = Constants.FLYWHEEL_TARGET_TPS * steps.target();
+        } else if (gamepad1.right_bumper && !steps.locked()) {
             target = Constants.FLYWHEEL_TARGET_TPS * gamepad1.right_trigger;
         }
         if (target > 0) {
@@ -69,15 +83,20 @@ public class TurretFlywheelTuner extends OpMode {
             flywheelControl.stopFlywheel();
         }
         double measured = flywheelControl.getFlywheelVelocity();
-        telemetry.addLine("Hold RB and squeeze RT to run. Release either to stop.");
+        double setpoint = flywheelControl.flywheelSetpointTps();
+        runLog.sample(target, setpoint, measured, target - measured, gains[0], gains[1], gains[2], gains[3]);
+        telemetry.addData("CSV", runLog.status());
+        telemetry.addLine("Manual: RB + RT. Sample: hold RB + A for 21 s with RT released.");
+        telemetry.addData("Sample peak (ticks/s)", Constants.FLYWHEEL_TARGET_TPS);
+        telemetry.addData("Sample", steps.status());
         telemetry.addLine("D-pad left/right selects gain, up/down adjusts. Hold LB for larger steps.");
         telemetry.addData("Selected gain", gainNames[selectedGain]);
-        telemetry.addData("TURRET_FLYWHEEL_KP", gains[0]);
+        telemetry.addData("TELEOP_FLYWHEEL_KP", gains[0]);
         telemetry.addData("TURRET_FLYWHEEL_KI", gains[1]);
-        telemetry.addData("TURRET_FLYWHEEL_KD", gains[2]);
-        telemetry.addData("TURRET_FLYWHEEL_KF", gains[3]);
+        telemetry.addData("TELEOP_FLYWHEEL_KD", gains[2]);
+        telemetry.addData("TELEOP_FLYWHEEL_KF", gains[3]);
         telemetry.addData("Target (ticks/s)", "%.1f", target);
-        telemetry.addData("Ramped setpoint (ticks/s)", "%.1f", flywheelControl.flywheelSetpointTps());
+        telemetry.addData("Ramped setpoint (ticks/s)", "%.1f", setpoint);
         telemetry.addData("Measured (ticks/s)", "%.1f", measured);
         telemetry.addData("Error (ticks/s)", "%.1f", target - measured);
         telemetry.addData("Match feed threshold (ticks/s)", "%.1f", Constants.FLYWHEEL_MIN_FEED_TPS);
@@ -100,5 +119,6 @@ public class TurretFlywheelTuner extends OpMode {
                 flywheel.setMode(previousMode);
             }
         }
+        runLog.close();
     }
 }

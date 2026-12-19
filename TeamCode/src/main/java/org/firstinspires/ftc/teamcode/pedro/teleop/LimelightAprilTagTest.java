@@ -6,7 +6,9 @@ import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
-@TeleOp(name = "Limelight AprilTag Test", group = "Calibration")
+import org.firstinspires.ftc.teamcode.pedro.Constants;
+
+@TeleOp(name = "Limelight AprilTag Test", group = "Tuners")
 public class LimelightAprilTagTest extends OpMode {
     private static final int PIPELINE = 0;
     private static final long MAX_RESULT_AGE_MS = 250;
@@ -18,6 +20,11 @@ public class LimelightAprilTagTest extends OpMode {
         limelight = hardwareMap.get(Limelight3A.class, "limelight");
         limelight.pipelineSwitch(PIPELINE);
         telemetry.addData("Pipeline", PIPELINE);
+        telemetry.addData("Expected centered lens (mm)", "forward %.5f, right %.5f, up %.5f",
+                Constants.LIMELIGHT_FORWARD_MM, Constants.LIMELIGHT_RIGHT_MM, Constants.LIMELIGHT_UP_MM);
+        telemetry.addData("Expected pitch up (deg)", Constants.LIMELIGHT_PITCH_UP_DEG);
+        telemetry.addData("Pivot (mm)", "forward %.3f, up %.3f",
+                Constants.TURRET_PIVOT_FORWARD_MM, Constants.TURRET_PIVOT_UP_MM);
         telemetry.addLine("Press PLAY to read AprilTags.");
         telemetry.update();
     }

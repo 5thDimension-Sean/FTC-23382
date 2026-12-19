@@ -5,7 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
 
-@TeleOp(name = "center speed Servo", group = "Calibration")
+@TeleOp(name = "center speed Servo", group = "Tuners")
 public class servoCenter extends LinearOpMode {
 
     private ServoImplEx loaderLeft;

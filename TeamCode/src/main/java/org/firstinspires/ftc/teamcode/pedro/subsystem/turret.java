@@ -12,20 +12,25 @@ import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.hardware.limelightvision.LLResultTypes.FiducialResult;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
+import org.firstinspires.ftc.robotcore.external.navigation.Position;
 import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 public class turret {
-    private static final double RED_HIVE_LATERAL_OFFSET_IN = -25.5;
+    private static final double RED_HIVE_LATERAL_OFFSET_IN = Constants.RED_HIVE_X_IN - Constants.BLUE_HIVE_X_IN;
     private DcMotorEx flywheel;
-    public ServoImplEx linkage;
     public ServoImplEx turretServo;
     public ServoImplEx blocker;
     Limelight3A limelight;
     private final LimelightFrames visionFrames = new LimelightFrames();
+    // BioBuzz tag positions along the row, in cluster member order.
+    private static final double[] HIVE_TAG_ROW_OFFSETS_IN = {-6.5, -2.75, 2.75, 6.5};
+    private LLResult lastHiveResult;
     private double lastHiveFrame = Double.NaN;
     private boolean lastBlue;
     private HiveSide hiveSide;
@@ -49,20 +54,15 @@ public class turret {
     public void init(HardwareMap hardwareMap){
         initTracking(hardwareMap);
 
-        linkage = hardwareMap.get(ServoImplEx.class, "linkage");
-        linkage.setPwmRange(new PwmControl.PwmRange(500, 2500));
-        moveLink("open");
-
         blocker = hardwareMap.get(ServoImplEx.class, "blocker");
         blocker.setPwmRange(new PwmControl.PwmRange(500, 2500));
 
         initFlywheel(hardwareMap.get(DcMotorEx.class, "turret"));
+
     }
 
     public void initTracking(HardwareMap hardwareMap) {
-        turretServo = hardwareMap.get(ServoImplEx.class, "turretServo");
-        turretServo.setPwmRange(new PwmControl.PwmRange(500, 2500));
-        turretServo.setDirection(Servo.Direction.REVERSE);
+        initRotation(hardwareMap);
 
         limelight = hardwareMap.get(Limelight3A.class, "limelight");
         limelight.setPollRateHz(100);
@@ -70,12 +70,29 @@ public class turret {
         limelight.pipelineSwitch(LimelightFrames.PIPELINE);
     }
 
+    public void initRotation(HardwareMap hardwareMap) {
+        turretServo = hardwareMap.get(ServoImplEx.class, "turretServo");
+        turretServo.setPwmRange(new PwmControl.PwmRange(500, 2500));
+        // The Axon overdrive adds one reversing gear mesh ahead of the turret ring.
+        turretServo.setDirection(Servo.Direction.FORWARD);
+    }
+
     void initFlywheel(DcMotorEx motor) {
         flywheel = motor;
         stopFlywheel();
+        flywheel.setDirection(DcMotor.Direction.REVERSE);
         flywheel.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         flywheel.setVelocityPIDFCoefficients(Constants.TURRET_FLYWHEEL_KP, Constants.TURRET_FLYWHEEL_KI,
                 Constants.TURRET_FLYWHEEL_KD, Constants.TURRET_FLYWHEEL_KF);
+    }
+
+    public void useTeleOpFlywheelGains() {
+        useTeleOpFlywheelGains(false);
+    }
+
+    public void useTeleOpFlywheelGains(boolean trial) {
+        flywheel.setVelocityPIDFCoefficients(trial ? Constants.TRIAL_FLYWHEEL_KP : Constants.TELEOP_FLYWHEEL_KP, Constants.TURRET_FLYWHEEL_KI,
+                Constants.TELEOP_FLYWHEEL_KD, Constants.TELEOP_FLYWHEEL_KF);
     }
 
     /** Reports the upright Hive cell and returns true when the audience side is confirmed upright. */
@@ -84,19 +101,23 @@ public class turret {
     }
 
     public boolean trackHive(Pose pose, Telemetry telemetry, boolean targetAudienceSide) {
+        return trackHive(pose, telemetry, targetAudienceSide, Constants.selectedTeam);
+    }
+
+    public boolean trackHive(Pose pose, Telemetry telemetry, boolean targetAudienceSide, String targetTeam) {
         if (pose != null) {
-            telemetry.addData("Pinpoint (in, deg)", "%.1f, %.1f, %.1f",
+            telemetry.addData("Robot pose (in, deg)", "%.1f, %.1f, %.1f",
                     pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         }
-        boolean blue = Constants.isBlue();
-        if (!blue && !Constants.colorRight.equals(Constants.selectedTeam)) {
-            clearTippedCells();
+        boolean blue = Constants.colorLeft.equals(targetTeam);
+        if (!blue && !Constants.colorRight.equals(targetTeam)) {
+            clearHiveObservation();
             telemetry.addData("Upright goal", "Unknown - select alliance during INIT");
             return false;
         }
         LLResult result = visionFrames.freshResult(limelight);
         if (result == null) {
-            clearTippedCells();
+            clearHiveObservation();
             telemetry.addData("Upright goal", "Unknown - waiting for fresh AprilTags on pipeline 0");
             return false;
         }
@@ -105,18 +126,102 @@ public class turret {
             lastHiveFrame = result.getTimestamp();
             lastBlue = blue;
         }
-        telemetry.addData("Upright goal", "%s / %s", Constants.selectedTeam, hiveSide.label);
-        return hiveSide == (targetAudienceSide ? HiveSide.AUDIENCE : HiveSide.SCORING_TABLE);
+        lastHiveResult = result;
+        telemetry.addData("Upright goal", "%s / %s", targetTeam, hiveSide.label);
+        return isHiveCellUpright(targetAudienceSide);
+    }
+
+    /** Only the latest successful tracking update can confirm an upright cell. */
+    public boolean isHiveCellUpright(boolean targetAudienceSide) {
+        return lastHiveResult != null
+                && hiveSide == (targetAudienceSide ? HiveSide.AUDIENCE : HiveSide.SCORING_TABLE);
     }
 
     public boolean isHiveCellTipped(boolean targetAudienceSide) {
         return targetAudienceSide ? audienceCellTipped : scoringTableCellTipped;
     }
 
-    private void clearTippedCells() {
+    private void clearHiveObservation() {
+        lastHiveResult = null;
         lastHiveFrame = Double.NaN;
         audienceCellTipped = false;
         scoringTableCellTipped = false;
+    }
+
+    public HiveAimObservation observeHiveAimPoint(Pose robotPose) {
+        if (lastHiveResult == null || (hiveSide != HiveSide.AUDIENCE && hiveSide != HiveSide.SCORING_TABLE)) {
+            return null;
+        }
+        boolean audienceSide = hiveSide == HiveSide.AUDIENCE;
+        int firstId = (lastBlue ? 38 : 30) + ((audienceSide == lastBlue) ? 0 : 4);
+        Position[] tags = new Position[HIVE_TAG_ROW_OFFSETS_IN.length];
+        int first = tags.length;
+        int last = -1;
+        for (FiducialResult tag : lastHiveResult.getFiducialResults()) {
+            int member = tag.getFiducialId() - firstId;
+            if (member < 0 || member >= tags.length) {
+                continue;
+            }
+            Pose3D pose = tag.getTargetPoseCameraSpace();
+            if (pose == null) {
+                continue;
+            }
+            Position position = pose.getPosition().toUnit(DistanceUnit.INCH);
+            if (!Double.isFinite(position.x) || !Double.isFinite(position.y) || !Double.isFinite(position.z)
+                    || position.z <= 0) {
+                continue;
+            }
+            tags[member] = position;
+            first = Math.min(first, member);
+            last = Math.max(last, member);
+        }
+        if (first >= last) {
+            return null;
+        }
+
+        // Interpolate the center of the tag row from the widest observed pair.
+        Position a = tags[first];
+        Position b = tags[last];
+        double separation = HIVE_TAG_ROW_OFFSETS_IN[last] - HIVE_TAG_ROW_OFFSETS_IN[first];
+        double measured = Math.hypot(Math.hypot(b.x - a.x, b.y - a.y), b.z - a.z);
+        if (measured < 0.6 * separation || measured > 1.4 * separation) {
+            return null;
+        }
+        double fraction = -HIVE_TAG_ROW_OFFSETS_IN[first] / separation;
+        double right = a.x + fraction * (b.x - a.x);
+        double down = a.y + fraction * (b.y - a.y);
+        double depth = a.z + fraction * (b.z - a.z);
+        // Camera space is right/down/depth. Level the pitched lens before applying turret yaw.
+        double pitch = Math.toRadians(Constants.LIMELIGHT_PITCH_UP_DEG);
+        double horizontal = depth * Math.cos(pitch) + down * Math.sin(pitch);
+        if (horizontal < 2) return null;
+        double forward = Constants.LIMELIGHT_FORWARD_MM / 25.4 + horizontal;
+        double left = -Constants.LIMELIGHT_RIGHT_MM / 25.4 - right;
+        Pose aimPoint = projectHiveAimPoint(robotPose, forward, left);
+        return new HiveAimObservation(aimPoint, audienceSide, lastHiveFrame);
+    }
+
+    private Pose projectHiveAimPoint(Pose robotPose, double forward, double left) {
+        if (!Constants.LIMELIGHT_ROTATES_WITH_TURRET) {
+            return robotPose.compose(new Pose(forward, left));
+        }
+        double pivotForward = Constants.TURRET_PIVOT_FORWARD_IN;
+        double pivotLeft = Constants.TURRET_PIVOT_LEFT_IN;
+        // Robot-space camera calibration is measured with the turret centered.
+        return robotPose.compose(new Pose(pivotForward, pivotLeft, Math.toRadians(commandedAngleDegrees())))
+                .compose(new Pose(forward - pivotForward, left - pivotLeft));
+    }
+
+    public static final class HiveAimObservation {
+        public final Pose point;
+        public final boolean audienceSide;
+        public final double timestamp;
+
+        private HiveAimObservation(Pose point, boolean audienceSide, double timestamp) {
+            this.point = point;
+            this.audienceSide = audienceSide;
+            this.timestamp = timestamp;
+        }
     }
 
     private HiveSide identifyUprightCell(LLResult result, boolean blue) {
@@ -134,6 +239,7 @@ public class turret {
             if (member < 0 || member >= 8) {
                 continue;
             }
+            int cell = member / 4;
             Pose3D tagPose = tag.getTargetPoseCameraSpace();
             if (tagPose == null || !(tagPose.getPosition().z > 0)) {
                 continue;
@@ -145,7 +251,6 @@ public class turret {
             double z = angles.getYaw(AngleUnit.RADIANS);
             double roll = Math.abs(Math.toDegrees(Math.atan2(Math.sin(z) * Math.cos(y),
                     Math.sin(z) * Math.sin(y) * Math.sin(x) + Math.cos(z) * Math.cos(x))));
-            int cell = member / 4;
             if (roll < 80) {
                 upright[cell] = true;
             } else if (roll > 100) {
@@ -169,14 +274,10 @@ public class turret {
         return HiveSide.UNKNOWN;
     }
 
-    // goBILDA turret mount: 5-turn servo (1800 deg) driving the turret through this gear ratio.
-    // If the turret still under-rotates, RAISE this; if it over-rotates, LOWER it.
-    private static final double TURRET_GEAR_RATIO = 2.75;
-    private static final double TURRET_FREEDOM_DEG = 340.0; // total travel, centered on straight ahead
-    private static final double TURRET_DEGREES_PER_SERVO_UNIT = 1800.0 / TURRET_GEAR_RATIO;
-    private static final double SERVO_HALF_RANGE = TURRET_FREEDOM_DEG / 2.0 / TURRET_DEGREES_PER_SERVO_UNIT;
+    private static final double MANUAL_TURRET_STEP_DEG = 4.5;
     // Seconds of robot-rotation lead to cancel servo/loop lag.
     private static final double AIM_LEAD_SEC = 0.08;
+    private static final double TELEOP_LEAD_SEC = 0.12;
     private double lastHeading = Double.NaN;
     private long lastAimNanos;
     private double headingRate;
@@ -185,8 +286,21 @@ public class turret {
      * Points the turret at the HIVE from odometry: bearing = atan2(dy, dx) in the start-relative frame, minus the robot heading, converted to a servo position.
      */
     public void aimAtGoal(Pose pose, Telemetry telemetry) {
-        // Start facing the Hive on the blue line. The red Hive is 25.5 inches to the right.
-        aimAtPoint(pose, 48.0, Constants.isBlue() ? 0.0 : RED_HIVE_LATERAL_OFFSET_IN, 0, telemetry);
+        aimAtGoal(pose, 0, telemetry);
+    }
+
+    public void aimAtGoal(Pose pose, double trimDegrees, Telemetry telemetry) {
+        aimAtGoal(pose, trimDegrees, Double.NaN, telemetry);
+    }
+
+    public void aimAtGoal(Pose pose, double trimDegrees, double yawRate, Telemetry telemetry) {
+        // Start facing the Hive on the blue line. Keep the signed spacing between the measured centers.
+        Pose target = standaloneGoal();
+        aimAtPoint(pose, target.x(), target.y(), trimDegrees, yawRate, telemetry);
+    }
+
+    public Pose standaloneGoal() {
+        return new Pose(48.0, Constants.isBlue() ? 0.0 : RED_HIVE_LATERAL_OFFSET_IN);
     }
 
     public void aimAtHive(Pose fieldPose, boolean audienceSide, Telemetry telemetry) {
@@ -194,18 +308,33 @@ public class turret {
     }
 
     public void aimAtHive(Pose fieldPose, boolean audienceSide, double trimDegrees, Telemetry telemetry) {
-        Pose target = Constants.hiveCellTarget(audienceSide);
-        Pose pivot = fieldPose.compose(new Pose(Constants.TURRET_PIVOT_FORWARD_IN, Constants.TURRET_PIVOT_LEFT_IN));
-        aimAtPoint(pivot, target.x(), target.y(), trimDegrees, telemetry);
+        aimAtFieldPoint(fieldPose, Constants.hiveCellTarget(audienceSide), trimDegrees, telemetry);
     }
 
-    private void aimAtPoint(Pose pose, double goalX, double goalY, double trimDegrees, Telemetry telemetry) {
+    public void aimAtFieldPoint(Pose fieldPose, Pose target, double trimDegrees, Telemetry telemetry) {
+        aimAtFieldPoint(fieldPose, target, trimDegrees, Double.NaN, telemetry);
+    }
+
+    public void aimAtFieldPoint(Pose fieldPose, Pose target, double trimDegrees, double yawRate,
+                                Telemetry telemetry) {
+        aimAtPointFromPivot(Constants.turretPivot(fieldPose), target, trimDegrees, yawRate, telemetry);
+    }
+
+    public void aimAtPointFromPivot(Pose pivot, Pose target, double trimDegrees, double yawRate,
+                                    Telemetry telemetry) {
+        aimAtPoint(pivot, target.x(), target.y(), trimDegrees, yawRate, telemetry);
+    }
+
+    private void aimAtPoint(Pose pose, double goalX, double goalY, double trimDegrees, double yawRate, Telemetry telemetry) {
+        telemetry.addData("Turret aim source", "Pinpoint");
         double fieldBearing = Math.atan2(goalY - pose.y(), goalX - pose.x());
         double heading = pose.heading();
 
-        // Estimate heading rate so the servo is commanded slightly ahead of the robot's rotation.
+        // Prefer direct Pinpoint yaw rate. Autonomous callers can still use heading differences.
         long now = System.nanoTime();
-        if (!Double.isNaN(lastHeading)) {
+        if (Double.isFinite(yawRate)) {
+            headingRate = yawRate;
+        } else if (!Double.isNaN(lastHeading)) {
             double dt = (now - lastAimNanos) / 1e9;
             if (dt > 0.001) {
                 headingRate = AngleUnit.normalizeRadians(heading - lastHeading) / dt;
@@ -214,29 +343,42 @@ public class turret {
         lastHeading = heading;
         lastAimNanos = now;
 
+        double lead = Double.isFinite(yawRate)
+                ? Math.max(-Math.PI / 6, Math.min(Math.PI / 6, headingRate * TELEOP_LEAD_SEC))
+                : headingRate * AIM_LEAD_SEC;
         double relative = Math.toDegrees(AngleUnit.normalizeRadians(
-                fieldBearing - (heading + headingRate * AIM_LEAD_SEC))) + trimDegrees;
+                fieldBearing - (heading + lead))) + trimDegrees;
+        relative = TurretTravel.nearest(relative, commandedAngleDegrees());
         // 0.5 points straight ahead. Increasing servo position turns right.
-        double target = 0.5 - relative / TURRET_DEGREES_PER_SERVO_UNIT;
-        double clipped = limitTurretPosition(target);
+        double clipped = TurretTravel.servoPosition(relative);
         turretServo.setPosition(clipped);
         String limitStatus = "";
-        if (clipped != target) {
+        if (Math.abs(relative) >= TurretTravel.LIMIT) {
             limitStatus = " (LIMIT)";
         }
         telemetry.addData("Turret aim", "goal (%.1f, %.1f) turret %.1f deg -> servo %.3f%s",
                 goalX, goalY, relative, clipped, limitStatus);
-        telemetry.addData("Turret heading lead (deg)", "%.2f", Math.toDegrees(headingRate * AIM_LEAD_SEC));
+        telemetry.addData("Turret heading lead (deg)", "%.2f", Math.toDegrees(lead));
     }
 
-    private static double limitTurretPosition(double position) {
-        return Math.max(0.5 - SERVO_HALF_RANGE, Math.min(0.5 + SERVO_HALF_RANGE, position));
+    public double clampTurretAngleDegrees(double angle) {
+        double limit = TurretTravel.LIMIT;
+        return Math.max(-limit, Math.min(limit, angle));
     }
 
     public void setTurretAngleDegrees(double angle) {
-        turretServo.setPosition(limitTurretPosition(0.5 - angle / TURRET_DEGREES_PER_SERVO_UNIT));
+        turretServo.setPosition(TurretTravel.servoPosition(angle));
         lastHeading = Double.NaN;
         headingRate = 0;
+    }
+
+    public double commandedAngleDegrees() {
+        return TurretTravel.angleDegrees(turretServo.getPosition());
+    }
+
+    public void setVisionPolling(boolean enabled) {
+        if (enabled) limelight.start();
+        else limelight.pause();
     }
 
     public void stopTracking() {
@@ -269,7 +411,7 @@ public class turret {
         lastFlywheelNanos = System.nanoTime();
     }
 
-    double flywheelSetpointTps() {
+    public double flywheelSetpointTps() {
         return rampedTarget;
     }
 
@@ -278,23 +420,15 @@ public class turret {
     private double rampedTarget = 0;
     private long lastFlywheelNanos = System.nanoTime();
 
+    public double flywheelCurrentAmps() {
+        return flywheel.getCurrent(CurrentUnit.AMPS);
+    }
+
     /** Returns the encoder-measured flywheel velocity in ticks per second. */
     public double getFlywheelVelocity() {
         return flywheel.getVelocity();
     }
 
-    /**
-     * Moves the linkage servo to a predefined position.
-     *
-     * @param position "open" (0.61.0) or "close" (0.0), case-insensitive.
-     */
-    public void moveLink(String position){
-        if(position.equalsIgnoreCase("open")){
-            linkage.setPosition(0.61);
-        } else if(position.equalsIgnoreCase("close")){
-            linkage.setPosition(0.0);
-        }
-    }
     /**
      * Moves the blocker servo to a predefined position.
      *
@@ -308,27 +442,15 @@ public class turret {
         }
     }
     /**
-     * Incrementally adjusts the linkage servo position by 0.01 per call.
-     *
-     * @param direction 0 to decrease position, 1 to increase position.
-     */
-    public void moveLinkManual(int direction){
-        if(direction == 0){
-            linkage.setPosition(linkage.getPosition()-0.005);
-        }else if(direction == 1){
-            linkage.setPosition(linkage.getPosition()+0.005);
-        }
-    }
-    /**
-     * Incrementally adjusts the turret servo position by 0.005 per call within its travel limits.
+     * Jog the turret one manual step within its travel limits.
      *
      * @param direction 0 to go left, 1 to go right.
      */
     public void moveTurretManual(int direction){
         if(direction == 0){
-            turretServo.setPosition(limitTurretPosition(turretServo.getPosition() - 0.005));
+            setTurretAngleDegrees(commandedAngleDegrees() + MANUAL_TURRET_STEP_DEG);
         }else if(direction == 1){
-            turretServo.setPosition(limitTurretPosition(turretServo.getPosition() + 0.005));
+            setTurretAngleDegrees(commandedAngleDegrees() - MANUAL_TURRET_STEP_DEG);
         }
     }
     /**

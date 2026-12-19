@@ -8,7 +8,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.Range;
 
-@TeleOp(name = "Limelight Turret Aim Step", group = "Calibration")
+@TeleOp(name = "Limelight Turret Aim Step", group = "Tuners")
 public class LimelightTurretAimStep extends OpMode {
     private static final int TAG_ID = 42;
     private static final double ALIGNED_TX = -5.23;

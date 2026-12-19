@@ -37,6 +37,14 @@ public class loader {
         }
     }
 
+    public void adjustPosition(double delta) {
+        setMirroredPosition(Range.clip(loaderLeft.getPosition() + delta, DOWN_POSITION, STOWED_POSITION));
+    }
+
+    public void toggleDriveDown() {
+        position(loaderLeft.getPosition() < (DOWN_POSITION + DRIVE_POSITION) / 2 ? "drive" : "down");
+    }
+
     private void setMirroredPosition(double leftPosition) {
         loaderLeft.setPosition(leftPosition);
         loaderRight.setPosition(1 - leftPosition);

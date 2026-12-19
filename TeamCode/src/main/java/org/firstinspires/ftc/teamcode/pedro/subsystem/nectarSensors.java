@@ -21,9 +21,32 @@ public class nectarSensors {
     private NormalizedColorSensor left;
     private NormalizedColorSensor right;
 
+    public enum BallPresence {
+        PRESENT, EMPTY, UNKNOWN
+    }
+
     public void init(HardwareMap hardwareMap) {
         left = hardwareMap.tryGet(NormalizedColorSensor.class, "colorLeft");
         right = hardwareMap.tryGet(NormalizedColorSensor.class, "colorRight");
+    }
+
+    /** Detects a nearby ball of any color. Both sensors must report clear to confirm empty. */
+    public BallPresence ballPresence() {
+        double leftCm = distanceCm(left);
+        double rightCm = distanceCm(right);
+        if (isNear(leftCm) || isNear(rightCm)) {
+            return BallPresence.PRESENT;
+        }
+        return leftCm > NEAR_CM && rightCm > NEAR_CM ? BallPresence.EMPTY : BallPresence.UNKNOWN;
+    }
+
+    private static double distanceCm(NormalizedColorSensor sensor) {
+        return sensor instanceof DistanceSensor
+                ? ((DistanceSensor) sensor).getDistance(DistanceUnit.CM) : Double.NaN;
+    }
+
+    private static boolean isNear(double cm) {
+        return cm >= 0 && cm <= NEAR_CM;
     }
 
     /** True if either sensor currently sees a red or blue NECTAR. */
