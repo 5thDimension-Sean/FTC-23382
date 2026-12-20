@@ -20,6 +20,31 @@ public final class FlywheelReadiness {
     private int trackedCell = -1;
     private long trackedAt;
     private double trackedTps;
+    private static final double FIRST_SHOT_REDUCTION = 20;
+    private boolean firstLoaded;
+    private double feedPeak;
+
+    public void resetFirstShot() {
+        firstLoaded = false;
+        feedPeak = 0;
+    }
+
+    // Call before trialFeed. Only count a measured drop after automatic feed
+    // opened, never spin-up error or a rising moving-shot target by itself.
+    public double burstTarget(double nominal, double measured) {
+        if (!Double.isFinite(nominal) || nominal <= 0) return 0;
+        double reduced = Math.max(0, nominal - FIRST_SHOT_REDUCTION);
+        if (!feeding) {
+            feedPeak = 0;
+        } else if (!firstLoaded && Double.isFinite(measured) && measured > 0) {
+            feedPeak = Math.max(feedPeak, measured);
+            if (reduced - measured >= 60 && feedPeak - measured >= 40) {
+                firstLoaded = true;
+                trim = 0;
+            }
+        }
+        return firstLoaded ? nominal : reduced;
+    }
 
     // Wheel only. A missing intercept still closes the automatic blocker immediately.
     // Hold across brief range dropouts, then ease back to the no-solution preset.
@@ -59,7 +84,10 @@ public final class FlywheelReadiness {
             } else {
                 update(true, target, measured, now);
             }
-            if (feeding) lastReadyTarget = target;
+            if (feeding) {
+                lastReadyTarget = target;
+                feedPeak = measured;
+            }
             return feeding;
         }
 

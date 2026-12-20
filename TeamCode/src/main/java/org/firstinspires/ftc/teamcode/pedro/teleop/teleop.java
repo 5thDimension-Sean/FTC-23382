@@ -480,11 +480,15 @@ public class teleop extends OpMode {
             }
             baseShotTarget = spinTarget;
         }
-        double shotTarget = Math.max(0, baseShotTarget + flywheelTrimTps);
+        double flywheelVelocity = turret.getFlywheelVelocity();
+        double nominal = Math.max(0, baseShotTarget + flywheelTrimTps);
+        if (!shootingEnabled || !intakeRunning || calibrating) readiness.resetFirstShot();
+        boolean stageBurst = hiveTrial() && intakeRunning && !calibrating && trial != null
+                && !reversing && !manualBlockerOpen && (shootingEnabled || !blockerToggledOpen);
+        double shotTarget = stageBurst ? readiness.burstTarget(nominal, flywheelVelocity) : nominal;
         double flywheelTarget = intakeRunning || outtakeRunning ? shotTarget : 0;
         double minFeedTps = FlywheelReadiness.minimum(shotTarget);
         boolean shotRequested = !reversing && shootingEnabled && blockerRequested && flywheelTarget > 0;
-        double flywheelVelocity = turret.getFlywheelVelocity();
         boolean autoFeed = shotRequested && !manualBlockerOpen;
         intake.sampleVelocity(now);
         boolean tagReady = turret.tagAllowsFeed(automaticBurst, audienceSide, now);
@@ -628,7 +632,7 @@ public class teleop extends OpMode {
             RobotLog.ii("HiveDrive", "mode=%s status=%s heading=%.1f yaw=%.1f turret=%.1f target=%.0f actual=%.0f open=%b manual=%b vx=%.1f vy=%.1f range=%.1f lead=%.2f enabled=%b amps=%.2f "
                     + "volts=%.2f fresh=%b setpoint=%.0f intakeCmd=%.0f intakeL=%.0f intakeR=%.0f "
                     + "intakeLAmps=%.2f intakeRAmps=%.2f intakeAmpsAgeMs=%d stack=%b jam=%b "
-                    + "cell=%d source=%s aligned=%b intercept=%b effective=%.2f kp=%.1f aimShiftX=%.1f zoneKnown=%b zoneX=%.1f zoneY=%.1f tags=%s confirmed=%b state=%s",
+                    + "cell=%d source=%s aligned=%b intercept=%b effective=%.2f kp=%.1f aimShiftX=%.1f zoneKnown=%b zoneX=%.1f zoneY=%.1f tags=%s confirmed=%b nominal=%.0f state=%s",
                     turretMode, pinpoint.getDeviceStatus(), Math.toDegrees(fieldPose.heading()),
                     Math.toDegrees(velocity.omega), turret.commandedAngleDegrees(),
                     flywheelTarget, flywheelVelocity, blockerOpen, manualBlockerOpen, vx, vy, distance,
@@ -638,7 +642,7 @@ public class teleop extends OpMode {
                     intake.leftCurrentAmps(), intake.rightCurrentAmps(), intake.currentSampleAgeMs(),
                     sequence.stacked(), clearingJam, targetIndex, fieldPoseKnown ? "field" : tape ? "tape"
                             : confirmedFrame ? "tags" : "none", referenced, trial != null, effectiveRange,
-                    hiveTrial() ? Constants.TRIAL_FLYWHEEL_KP : Constants.TELEOP_FLYWHEEL_KP, trialShift, zoneKnown, zoneKnown ? zoneX : Double.NaN, zoneKnown ? zoneY : Double.NaN, turret.tagState(), turret.tagConfirmed(), feedStatus);
+                    hiveTrial() ? Constants.TRIAL_FLYWHEEL_KP : Constants.TELEOP_FLYWHEEL_KP, trialShift, zoneKnown, zoneKnown ? zoneX : Double.NaN, zoneKnown ? zoneY : Double.NaN, turret.tagState(), turret.tagConfirmed(), nominal, feedStatus);
         }
         telemetry.addData("Turret trim (deg, + left)", "%+d", turretTrimDegrees);
 

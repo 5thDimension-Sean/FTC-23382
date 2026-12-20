@@ -8,6 +8,15 @@ public final class HiveAutoShot {
     private boolean burst;
 
     public void close(long now) {
+        ready.resetFirstShot();
+        suspend(now);
+    }
+
+    public double burstTarget(double nominal, double measured) {
+        return ready.burstTarget(nominal, measured);
+    }
+
+    private void suspend(long now) {
         stableSince = -1;
         burst = false;
         ready.trialFeed(false, 0, 0, now, false);
@@ -21,7 +30,8 @@ public final class HiveAutoShot {
         if (upright) lastUpright = now;
         boolean grace = burst && missing && now - lastUpright <= 150_000_000L;
         if (!window || (!upright && !grace) || reversing || intercept == null || !Double.isFinite(pivotSpeed)) {
-            close(now);
+            // A temporary interlock within this shot window is not a new burst.
+            suspend(now);
             return false;
         }
         if (stableSince < 0) stableSince = now;

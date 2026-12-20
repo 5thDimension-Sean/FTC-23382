@@ -241,9 +241,10 @@ public abstract class Audience3Tip extends OpMode {
         boolean upright = gun.tagConfirmed();
         // Spin up for the next window while crossing unsupported ranges. Never feed
         // from that prediction. Only the real, current intercept can authorize feed.
-        double tps = intercept == null ? preSpin(nearHome ? home : farTip, cell)
+        double nominal = intercept == null ? preSpin(nearHome ? home : farTip, cell)
                 : intercept.tps + ShotTable.trialZoneAdjustment(true, p.x(), p.y(), false);
         double measured = gun.getFlywheelVelocity();
+        double tps = shooter.burstTarget(nominal, measured);
         boolean reverse = roller.reverseForJam(true);
         boolean tipped = gun.isHiveCellTipped(audience);
         boolean missing = !tipped && gun.hiveObservationMissing();
@@ -251,10 +252,10 @@ public abstract class Audience3Tip extends OpMode {
                 reverse, intercept, tps, measured, now, Math.hypot(vx, vy));
         if (now >= nextTrace || open != feeding) {
             nextTrace = now + 100_000_000L;
-            RobotLog.ii(alliance+"3", "%.3f step=%d pose=%s v=%.1f,%.1f yaw=%.1f aim=%.2f,%.2f turretCmd=%.1f wheel=%.0f/%.0f window=%b open=%b upright=%b missing=%b tipped=%b reverse=%b audience=%b tags=%s",
+            RobotLog.ii(alliance+"3", "%.3f step=%d pose=%s v=%.1f,%.1f yaw=%.1f aim=%.2f,%.2f turretCmd=%.1f wheel=%.0f/%.0f window=%b open=%b upright=%b missing=%b tipped=%b reverse=%b audience=%b tags=%s nominal=%.0f",
                     (now-epoch)*1e-9, step, p, v.vx, v.vy, Math.toDegrees(v.omega),
                     aim.x(), aim.y(), gun.commandedAngleDegrees(), measured, tps, window, open,
-                    upright, missing, tipped, reverse, audience, gun.tagState());
+                    upright, missing, tipped, reverse, audience, gun.tagState(), nominal);
         }
         gun.setFlywheelVelocity(shooter.command(tps, measured, now));
         telemetry.addData("Hive", "%s / %s / shift %+.1f in", audience ? "Audience" : "Table",
