@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.pedro.subsystem;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 
@@ -13,7 +14,8 @@ public class intake {
     // Shared axle sustained 2320 ticks/s at full power. Reserve headroom for load.
     static final double TELEOP_TARGET_TPS = 2000.0;
     private static final double VELOCITY_F = 14.12;
-    private static final double VELOCITY_P = 2.0;
+    // Compression trial: correct light-load overspeed and loaded droop on both motors.
+    private static final double VELOCITY_P = 4.0;
     private static final double FORWARD_RAMP_SEC = 0.50;
     private static final double STOP_RAMP_SEC = 0.25;
     private static final double REVERSE_RAMP_SEC = 0.25;
@@ -76,6 +78,8 @@ public class intake {
         init(hardwareMap);
         intakeLeft.setVelocityPIDFCoefficients(VELOCITY_P, 0, 0, VELOCITY_F);
         intakeRight.setVelocityPIDFCoefficients(VELOCITY_P, 0, 0, VELOCITY_F);
+        RobotLog.ii("IntakePIDF", "both P=%.2f I=0 D=0 F=%.2f target=%.0f",
+                VELOCITY_P, VELOCITY_F, TELEOP_TARGET_TPS);
         teleOpPidf = true;
         setVelocityMode(true);
     }
