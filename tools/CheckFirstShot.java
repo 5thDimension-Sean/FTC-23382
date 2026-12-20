@@ -21,7 +21,15 @@ public class CheckFirstShot {
         check(r.burstTarget(1440, 1360) == 1440);
         check(r.trialFeed(true, 1440, 1360, 250*ms, false));
         check(r.trialCommand(1440, 1360, 250*ms) == 1440);
+        check(r.trialFeed(true, 1440, 1300, 329*ms, false));
+        check(r.trialCommand(1440, 1300, 329*ms) == 1440);
+        // Use nominal speed for the 220 TPS interlock even while boosted.
+        check(r.trialFeed(true, 1440, 1220, 330*ms, false));
+        check(r.trialCommand(1440, 1220, 330*ms) == 1460);
+        check(r.trialFeed(true, 1440, 1394, 400*ms, false));
+        check(r.trialCommand(1440, 1394, 400*ms) == 1460);
         check(!r.trialFeed(true, 1440, 1300, 710*ms, false));
+        check(r.trialCommand(1440, 1300, 710*ms) == 1440);
         check(r.burstTarget(1440, 1440) == 1440);
         check(r.trialFeed(true, 1440, 1440, 900*ms, false));
         check(r.burstTarget(1490, 1430) == 1490);
@@ -36,10 +44,21 @@ public class CheckFirstShot {
         check(!auto.feed(true,true,false,false,s,1420,1420,0,8));
         check(auto.feed(true,true,false,false,s,1420,1420,100*ms,8));
         check(auto.burstTarget(1440, 1340) == 1440);
-        check(!auto.feed(true,false,false,false,s,1440,1340,250*ms,8));
+        check(auto.feed(true,true,false,false,s,1440,1340,150*ms,8));
+        check(auto.feed(true,true,false,false,s,1440,1320,230*ms,8));
+        check(auto.command(1440,1320,230*ms) == 1460);
+        check(auto.feed(true,true,false,false,s,1440,1395,240*ms,8));
+        check(auto.command(1440,1395,240*ms) == 1440);
+        check(auto.feed(true,true,false,false,s,1440,1340,250*ms,8));
+        check(auto.command(1440,1340,250*ms) == 1440);
+        check(auto.feed(true,true,false,false,s,1440,1320,340*ms,8));
+        check(auto.command(1440,1320,340*ms) == 1460);
+        check(!auto.feed(true,false,false,false,s,1440,1340,350*ms,8));
+        check(auto.command(1440,1340,350*ms) == 1440);
         check(auto.burstTarget(1440, 1440) == 1440);
-        auto.close(300*ms);
+        auto.close(400*ms);
         check(auto.burstTarget(1440, 1440) == 1420);
-        System.out.println("First-shot staging, rapid fire, interlocks and rearming passed");
+        check(auto.command(1420,1200,410*ms) == 1420);
+        System.out.println("First shot, sustained boost, recovery, interlocks and rearming passed");
     }
 }

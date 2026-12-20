@@ -21,6 +21,8 @@ public final class FlywheelReadiness {
     private long trackedAt;
     private double trackedTps;
     private static final double FIRST_SHOT_REDUCTION = 20;
+    private static final double LOAD_BOOST_TPS = 20;
+    private static final long LOAD_BOOST_DELAY_NS = 80_000_000L;
     private boolean firstLoaded;
     private double feedPeak;
 
@@ -105,9 +107,14 @@ public final class FlywheelReadiness {
         return true;
     }
 
-    // No post-feed speed boost. The normal controller still trims sustained overspeed.
+    // Command only: keep readiness, timeout and overspeed checks referenced to
+    // the unboosted shot. trialFeed starts the dip at -80 TPS and clears at -45.
     public double trialCommand(double target, double measured, long now) {
-        return command(Double.isFinite(target) ? target : 0, measured, now);
+        if (!Double.isFinite(target) || target <= 0) return command(0, measured, now);
+        boolean boost = feeding && firstLoaded && dipSince >= 0
+                && now - dipSince >= LOAD_BOOST_DELAY_NS && now - dipSince < BURST_DIP_NS
+                && measured > 0 && target - measured > MOVING_ENTRY_TPS;
+        return command(boost ? target + LOAD_BOOST_TPS : target, measured, now);
     }
 
     // Keep the desired speed separate from the Hub command. Only subtract speed

@@ -250,14 +250,14 @@ public abstract class Audience3Tip extends OpMode {
         boolean missing = !tipped && gun.hiveObservationMissing();
         boolean open = shooter.feed(window, upright && !tipped, missing,
                 reverse, intercept, tps, measured, now, Math.hypot(vx, vy));
+        gun.setFlywheelVelocity(shooter.command(tps, measured, now));
         if (now >= nextTrace || open != feeding) {
             nextTrace = now + 100_000_000L;
-            RobotLog.ii(alliance+"3", "%.3f step=%d pose=%s v=%.1f,%.1f yaw=%.1f aim=%.2f,%.2f turretCmd=%.1f wheel=%.0f/%.0f window=%b open=%b upright=%b missing=%b tipped=%b reverse=%b audience=%b tags=%s nominal=%.0f",
+            RobotLog.ii(alliance+"3", "%.3f step=%d pose=%s v=%.1f,%.1f yaw=%.1f aim=%.2f,%.2f turretCmd=%.1f wheel=%.0f/%.0f window=%b open=%b upright=%b missing=%b tipped=%b reverse=%b audience=%b tags=%s nominal=%.0f setpoint=%.0f",
                     (now-epoch)*1e-9, step, p, v.vx, v.vy, Math.toDegrees(v.omega),
                     aim.x(), aim.y(), gun.commandedAngleDegrees(), measured, tps, window, open,
-                    upright, missing, tipped, reverse, audience, gun.tagState(), nominal);
+                    upright, missing, tipped, reverse, audience, gun.tagState(), nominal, gun.flywheelSetpointTps());
         }
-        gun.setFlywheelVelocity(shooter.command(tps, measured, now));
         telemetry.addData("Hive", "%s / %s / shift %+.1f in", audience ? "Audience" : "Table",
                 intercept == null ? "Pre-spin only" : window ? "Shot window" : "Tracking", shift);
         if (intercept != null) telemetry.addData("Intercept", "%.1f in / %.2f s",
