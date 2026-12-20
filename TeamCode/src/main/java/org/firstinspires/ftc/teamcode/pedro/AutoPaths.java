@@ -1,0 +1,160 @@
+package org.firstinspires.ftc.teamcode.pedro;
+
+import com.pedropathing.api.Paths;
+import com.pedropathing.math.Pose;
+import com.pedropathing.paths.Path;
+import com.pedropathing.paths.interpolator.Interpolator;
+
+/** Geometry only. Source projects and wait metadata live in doc/paths/competition.
+ * Use path[0].get(0) for the actual start heading. Audience project metadata
+ * says 90 degrees even though all three first legs explicitly hold 180.
+ */
+public enum AutoPaths {
+    RED, BLUE;
+
+    private Pose point(double x, double y) {
+        double edge = 2 * Constants.FIELD_CENTER_IN;
+        return this == BLUE ? new Pose(edge - x, edge - y) : new Pose(x, y);
+    }
+
+    private double angle(double degrees) {
+        return Math.toRadians(degrees + (this == BLUE ? 180 : 0));
+    }
+
+    private Interpolator turn(double start, double end) {
+        return Interpolator.linear(angle(start), angle(end));
+    }
+
+    private Interpolator corridor() {
+        return Interpolator.piecewise()
+                .until(0.25078017503243644, turn(180, 100))
+                .until(0.8022892565203693, turn(100, 70))
+                .until(1, turn(70, 90));
+    }
+
+    // Preserve the exported waypoints and headings. Ease the first/last 15%
+    // of each heading interval so yaw rate meets continuously at the knots.
+    private Interpolator easedTurn(double start, double end) {
+        return (curve, u) -> {
+            double ramp = .15;
+            double edge = Math.min(u, 1 - u);
+            double progress = edge < ramp ? edge * edge / (2 * ramp) : edge - ramp / 2;
+            progress /= 1 - ramp;
+            return angle(start + (end - start) * (u > .5 ? 1 - progress : progress));
+        };
+    }
+
+    private Interpolator parkTurn() {
+        return Interpolator.piecewise()
+                .until(0.12174817511398602, turn(180, 180))
+                .until(0.40270550230010754, turn(180, 90))
+                .until(1, turn(90, 90));
+    }
+
+    public Path[] audience3Tip() {
+        return audience3Tip(point(33, 7));
+    }
+
+    Path[] audience3Tip(Pose home) {
+        return new Path[] {
+            // Collect Garden Pollen
+            Paths.line(home, point(11, 7))
+                    .constant(angle(180)),
+            // Shoot / TIP 1 Approach
+            Paths.curve(point(11, 7), point(26.86, 109.34), point(46.5, 122))
+                    .heading(Interpolator.piecewise()
+                            .until(0.25078017503243644, easedTurn(180, 100))
+                            .until(0.8022892565203693, easedTurn(100, 70))
+                            .until(1, easedTurn(70, 90))),
+            // Shoot / TIP 1 Intake
+            Paths.line(point(46.5, 122), point(46.5, 127))
+                    .tangent(),
+            // Approach Center Garden
+            Paths.curve(point(46.5, 127), point(46.5, 105), point(31.22729692907141, 113.55167785234899), point(25, 72))
+                    .heading(turn(90, 180)),
+            // Collect Center Garden
+            Paths.line(point(25, 72), point(11, 72))
+                    .tangent(),
+            // Return / Shoot Garden 2
+            Paths.curve(point(11, 72), point(31.22729692907141, 50.29216615817691), home)
+                    .heading(turn(180, 180)),
+            // Approach Left TIP
+            Paths.line(home, point(23.883221476510066, 47))
+                    .heading(turn(180, 180)),
+            // Matchload Left TIP
+            Paths.line(point(23.883221476510066, 47), point(14.5, 47))
+                    .tangent(),
+            // Return / Shoot Left TIP
+            Paths.curve(point(14.5, 47), point(33.80805369127517, 48.65446654454173), home)
+                    .constant(angle(180)),
+            // Park Zone
+            Paths.line(home, point(12.13959731543624, 88.60403264192928))
+                    .heading(parkTurn()),
+        };
+    }
+
+    public Path[] audience2Tip() {
+        return new Path[] {
+            // Collect Garden Pollen
+            Paths.line(point(33, 7), point(11, 7))
+                    .constant(angle(180)),
+            // Return / Shot Check?
+            Paths.line(point(11, 7), point(33, 7))
+                    .reverseTangent(),
+            // Shoot / TIP 1 Approach
+            Paths.curve(point(33, 7), point(26.86, 109.34), point(46.5, 122))
+                    .heading(corridor()),
+            // Shoot / TIP 1 Intake
+            Paths.line(point(46.5, 122), point(46.5, 127))
+                    .tangent(),
+            // Approach Left TIP
+            Paths.curve(point(46.5, 127), point(46.5, 105), point(19.5, 105), point(19.5, 47))
+                    .heading(turn(90, 180)),
+            // Collect Left TIP
+            Paths.line(point(19.5, 47), point(14.5, 47))
+                    .tangent(),
+            // Return to Start Lane
+            Paths.curve(point(14.5, 47), point(33, 47), point(33, 7))
+                    .reverseTangent(),
+            // Move to Left Zone
+            Paths.line(point(33, 7), point(11, 89))
+                    .heading(turn(90, 90)),
+        };
+    }
+
+    public Path[] audience1Tip() {
+        return new Path[] {
+            // Collect Garden Pollen
+            Paths.line(point(33, 7), point(11, 7))
+                    .constant(angle(180)),
+            // Return / Shot Check?
+            Paths.line(point(11, 7), point(33, 7))
+                    .reverseTangent(),
+            // Direct Park
+            Paths.line(point(33, 7), point(8.9, 90))
+                    .heading(turn(180, 90)),
+        };
+    }
+
+    public Path[] scoreTable1Tip() {
+        return new Path[] {
+            // waitShoot
+            Paths.line(point(30, 131), point(46.5, 118))
+                    .heading(turn(90, 90)),
+            // getFlowerShoot
+            Paths.line(point(46.5, 118), point(46.5, 127))
+                    .tangent(),
+            // park
+            Paths.curve(point(46.5, 127), point(47.35659568837825, 111.96543624161073), point(10.415656091062816, 122.27920042716417))
+                    .heading(turn(90, 0)),
+        };
+    }
+
+    public Path[] directPark() {
+        return new Path[] {
+            // Direct Park
+            Paths.line(point(6.72, 78.65503355704696), point(8.86040268456376, 122.46017703881999))
+                    .constant(angle(90)),
+        };
+    }
+}

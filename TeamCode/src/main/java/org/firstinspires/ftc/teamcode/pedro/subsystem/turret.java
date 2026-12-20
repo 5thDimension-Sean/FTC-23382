@@ -33,23 +33,34 @@ public class turret {
     private LLResult lastHiveResult;
     private double lastHiveFrame = Double.NaN;
     private boolean lastBlue;
-    private HiveSide hiveSide;
+    private HiveTarget.Row hiveSide = HiveTarget.Row.UNKNOWN;
     private boolean audienceCellTipped;
     private boolean scoringTableCellTipped;
 
-    private enum HiveSide {
-        AUDIENCE("Backward (audience side)"),
-        SCORING_TABLE("Forward (scoring-table side)"),
-        AMBIGUOUS("Unknown - both cells appear upright"),
-        UNKNOWN("Unknown - no clear upright cell");
+    private final HiveTarget target = new HiveTarget();
 
-        final String label;
-
-        HiveSide(String label) {
-            this.label = label;
-        }
+    public boolean selectAudience(Pose pose, Telemetry telemetry, boolean hint, String team, long now) {
+        trackHive(pose, telemetry, hint, team);
+        boolean blue = Constants.colorLeft.equals(team);
+        if (!blue && !Constants.colorRight.equals(team)) target.reset();
+        boolean audience = target.update(blue, hint, hiveSide, lastHiveFrame, now);
+        telemetry.addData("AprilTag aim", "%s / %s", audience ? "Audience" : "Score table",
+                target.confirmed() ? "Confirmed" : "Searching");
+        return audience;
     }
 
+    public void pauseTargeting() {
+        clearHiveObservation();
+        target.reset();
+    }
+
+    public boolean tagConfirmed() { return target.confirmed(); }
+
+    public boolean tagAllowsFeed(boolean alreadyOpen, boolean audience, long now) {
+        return target.permitsFeed(alreadyOpen, hiveObservationMissing() && !isHiveCellTipped(audience), now);
+    }
+
+    public String tagState() { return hiveSide.name(); }
 
     public void init(HardwareMap hardwareMap){
         initTracking(hardwareMap);
@@ -127,21 +138,27 @@ public class turret {
             lastBlue = blue;
         }
         lastHiveResult = result;
-        telemetry.addData("Upright goal", "%s / %s", targetTeam, hiveSide.label);
+        telemetry.addData("Upright goal", "%s / %s", targetTeam, hiveSide);
         return isHiveCellUpright(targetAudienceSide);
     }
 
     /** Only the latest successful tracking update can confirm an upright cell. */
     public boolean isHiveCellUpright(boolean targetAudienceSide) {
         return lastHiveResult != null
-                && hiveSide == (targetAudienceSide ? HiveSide.AUDIENCE : HiveSide.SCORING_TABLE);
+                && hiveSide == (targetAudienceSide ? HiveTarget.Row.AUDIENCE : HiveTarget.Row.SCORING_TABLE);
     }
 
     public boolean isHiveCellTipped(boolean targetAudienceSide) {
         return targetAudienceSide ? audienceCellTipped : scoringTableCellTipped;
     }
 
+    /** Distinguish a missing observation from an opposing or conflicting tag row. */
+    public boolean hiveObservationMissing() {
+        return lastHiveResult == null || hiveSide == HiveTarget.Row.UNKNOWN;
+    }
+
     private void clearHiveObservation() {
+        hiveSide = HiveTarget.Row.UNKNOWN;
         lastHiveResult = null;
         lastHiveFrame = Double.NaN;
         audienceCellTipped = false;
@@ -149,11 +166,11 @@ public class turret {
     }
 
     public HiveAimObservation observeHiveAimPoint(Pose robotPose) {
-        if (lastHiveResult == null || (hiveSide != HiveSide.AUDIENCE && hiveSide != HiveSide.SCORING_TABLE)) {
+        if (lastHiveResult == null || (hiveSide != HiveTarget.Row.AUDIENCE && hiveSide != HiveTarget.Row.SCORING_TABLE)) {
             return null;
         }
-        boolean audienceSide = hiveSide == HiveSide.AUDIENCE;
-        int firstId = (lastBlue ? 38 : 30) + ((audienceSide == lastBlue) ? 0 : 4);
+        boolean audienceSide = hiveSide == HiveTarget.Row.AUDIENCE;
+        int firstId = HiveTarget.firstId(lastBlue, audienceSide);
         Position[] tags = new Position[HIVE_TAG_ROW_OFFSETS_IN.length];
         int first = tags.length;
         int last = -1;
@@ -224,22 +241,15 @@ public class turret {
         }
     }
 
-    private HiveSide identifyUprightCell(LLResult result, boolean blue) {
+    private HiveTarget.Row identifyUprightCell(LLResult result, boolean blue) {
         // Each alliance has two clusters of four tags. Blue's first cluster faces the audience.
-        int firstId = 30;
-        int audience = 1;
-        if (blue) {
-            firstId = 38;
-            audience = 0;
-        }
+        final int audience = 0, scoringTable = 1;
         boolean[] upright = new boolean[2];
         boolean[] inverted = new boolean[2];
         for (FiducialResult tag : result.getFiducialResults()) {
-            int member = tag.getFiducialId() - firstId;
-            if (member < 0 || member >= 8) {
-                continue;
-            }
-            int cell = member / 4;
+            HiveTarget.Row row = HiveTarget.rowForId(blue, tag.getFiducialId());
+            if (row == HiveTarget.Row.UNKNOWN) continue;
+            int cell = row == HiveTarget.Row.AUDIENCE ? audience : scoringTable;
             Pose3D tagPose = tag.getTargetPoseCameraSpace();
             if (tagPose == null || !(tagPose.getPosition().z > 0)) {
                 continue;
@@ -257,21 +267,10 @@ public class turret {
                 inverted[cell] = true;
             }
         }
-        int scoringTable = 1 - audience;
         audienceCellTipped = inverted[audience] && !upright[audience];
         scoringTableCellTipped = inverted[scoringTable] && !upright[scoringTable];
-        boolean audienceUp = upright[audience] && !inverted[audience];
-        boolean scoringUp = upright[scoringTable] && !inverted[scoringTable];
-        if (audienceUp && scoringUp) {
-            return HiveSide.AMBIGUOUS;
-        }
-        if (audienceUp) {
-            return HiveSide.AUDIENCE;
-        }
-        if (scoringUp) {
-            return HiveSide.SCORING_TABLE;
-        }
-        return HiveSide.UNKNOWN;
+        return HiveTarget.classify(upright[audience], inverted[audience],
+                upright[scoringTable], inverted[scoringTable]);
     }
 
     private static final double MANUAL_TURRET_STEP_DEG = 4.5;
