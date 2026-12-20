@@ -43,7 +43,7 @@ public class Constants {
     // Legacy TeleOp and tuner baseline.
     public static final double TELEOP_FLYWHEEL_KP = 36.0;
     // Shared by the promoted Hive driver mode and both Audience 3TIP autos.
-    public static final double TRIAL_FLYWHEEL_KP = 40.0;
+    public static final double TRIAL_FLYWHEEL_KP = 42.0;
     public static final double TELEOP_FLYWHEEL_KD = 0.0;
     public static final double TELEOP_FLYWHEEL_KF = 13.2;
     // The Limelight's robot-space pose must be calibrated with the turret straight ahead.
