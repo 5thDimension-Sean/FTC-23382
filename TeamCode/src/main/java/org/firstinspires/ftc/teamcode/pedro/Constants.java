@@ -78,6 +78,12 @@ public class Constants {
         return new Pose(x, y);
     }
 
+    // Center of the raised sticker row, not the scoring opening. See tools/biobuzz_fmaps.py.
+    public static Pose uprightTagRow(boolean audienceSide, boolean blue) {
+        return new Pose(FIELD_CENTER_IN + (blue ? 12.75 : -12.75),
+                FIELD_CENTER_IN + (audienceSide ? -13.1065 : 13.1065));
+    }
+
     public static Pose turretPivot(Pose pose) {
         return pose.compose(new Pose(TURRET_PIVOT_FORWARD_IN, TURRET_PIVOT_LEFT_IN));
     }

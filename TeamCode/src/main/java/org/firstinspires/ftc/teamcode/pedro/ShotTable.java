@@ -44,6 +44,12 @@ public final class ShotTable {
         return smoothStep((Math.abs(x - 72) - 24) / 6);
     }
 
+    // TeleOp test only. Keep the base table shared with autonomous unchanged.
+    public static double cornerTestBoost(double effectiveInches) {
+        if (!Double.isFinite(effectiveInches) || effectiveInches > 97) return 0;
+        return 40 * smoothStep((effectiveInches - 90) / (96.64 - 90));
+    }
+
     public static double trialZoneAdjustment(boolean fieldKnown, double x, double y, boolean centerHeld) {
         if (!fieldKnown || !Double.isFinite(x) || !Double.isFinite(y)) return centerHeld ? -20 : 0;
         return 20 * (outsideWeight(x) - 1);

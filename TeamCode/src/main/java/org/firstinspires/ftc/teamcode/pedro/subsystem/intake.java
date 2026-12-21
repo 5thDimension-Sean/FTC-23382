@@ -13,6 +13,9 @@ public class intake {
     private static final double MAX_MOTOR_POWER = 0.75;
     // Shared axle sustained 2320 ticks/s at full power. Reserve headroom for load.
     static final double TELEOP_TARGET_TPS = 2000.0;
+    private static final double COLLECT_TPS = 1800;
+    private static final double FEED_TPS = 1600;
+    private static final double STAGED_TPS = 1400;
     private static final double VELOCITY_F = 14.12;
     // Compression trial: correct light-load overspeed and loaded droop on both motors.
     private static final double VELOCITY_P = 4.0;
@@ -35,6 +38,7 @@ public class intake {
     private double leftTps, rightTps;
     // Forward TeleOp uses a fraction of TELEOP_TARGET_TPS. Other modes use motor power.
     private double currentPower = 0.0;
+    private double requestedForward = 1.0;
     private long lastUpdateTime = System.nanoTime();
     private long nextJamSampleAt;
     private long currentSampleAt;
@@ -51,6 +55,7 @@ public class intake {
         jamReverseUntil = 0;
         overCurrentSince = 0;
         currentPower = 0;
+        requestedForward = 1.0;
         targetTps = 0;
         lastUpdateTime = System.nanoTime();
         if (intakeLeft != null) {
@@ -140,7 +145,8 @@ public class intake {
             nextJamSampleAt = now + JAM_REARM_NS;
         }
         // Ignore the motor ramp and sample I2C current less often than the drive loop.
-        if (currentPower < 0.8 * (teleOpPidf ? 1.0 : MAX_MOTOR_POWER)) {
+        // Keep sampling even when the staged target is below 80% of full speed.
+        if (currentPower < (teleOpPidf ? Math.min(0.8, requestedForward) : 0.8 * MAX_MOTOR_POWER)) {
             overCurrentSince = 0;
             return false;
         }
@@ -203,6 +209,12 @@ public class intake {
         rampTo(reversing ? -MAX_MOTOR_POWER : forward ? 1.0 : 0);
     }
 
+    // Competition TeleOp only. Both motors drive the same intake/transfer axle.
+    public void runCompetitionFeed(boolean forward, boolean reversing, boolean staged, boolean shooting) {
+        double tps = staged ? STAGED_TPS : shooting ? FEED_TPS : COLLECT_TPS;
+        rampTo(reversing ? -MAX_MOTOR_POWER : forward ? tps / TELEOP_TARGET_TPS : 0);
+    }
+
     public void holdStack() {
         rampTo(0.80);
     }
@@ -214,6 +226,7 @@ public class intake {
     }
 
     private void rampTo(double motorTargetPower) {
+        requestedForward = motorTargetPower > 0 ? motorTargetPower : 1.0;
         long now = System.nanoTime();
         double dt = (now - lastUpdateTime) / 1e9;
         lastUpdateTime = now;

@@ -19,6 +19,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.AimField;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.MegaTagPositionReset;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
@@ -37,6 +38,7 @@ public class teleop extends OpMode {
 
     private static final int FLYWHEEL_TRIM_STEP_TPS = 20;
     private final FlywheelReadiness readiness = new FlywheelReadiness();
+    private final AimField aimField = new AimField();
     private final PollenSequence sequence = new PollenSequence();
     private long nextTrackingLog;
     private long lowSpeedSince;
@@ -73,6 +75,7 @@ public class teleop extends OpMode {
     private boolean fieldPoseKnown;
     private double trialRightHeading = Double.NaN;
     private boolean trialHeadingButton;
+    private String headingStatus = "Not set";
     // Search within the selected alliance. -1 = auto, 0 = audience, 1 = score table.
     private int targetHint = -1;
     private final Pose[] hiveAimReferences = new Pose[4];
@@ -167,6 +170,7 @@ public class teleop extends OpMode {
         turret.selectAudience(pose, telemetry, !fieldPoseKnown || pose.y() <= Constants.FIELD_CENTER_IN,
                 Constants.selectedTeam, System.nanoTime());
         telemetry.addData("Turret", "Waiting for Start");
+        aimField.update(fieldPoseKnown ? pose : null, null, null, false);
         telemetry.addData("Select team", "X = %s, B = %s", Constants.colorLeft, Constants.colorRight);
         telemetry.update();
     }
@@ -302,13 +306,34 @@ public class teleop extends OpMode {
             telemetry.addData("G1 A search", "%s / %s", targetTeam,
                     targetHint < 0 ? "Auto" : hint ? "Audience" : "Score table");
         }
-        if (turret.tagConfirmed() && !fieldPoseKnown && !manualTurret && !outtakeRunning) {
+        boolean poseReady = pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+        if (turret.tagConfirmed() && poseReady && !manualTurret && !outtakeRunning
+                && !resetRequested && !turretCenteredMode && !tapeReference[targetIndex]) {
             standaloneAudienceSide = audienceSide;
-            confirmHiveAimReference(fieldPose, audienceSide, pair);
+            Pose observed = confirmHiveAimReference(fieldPose, audienceSide);
+            if (observed != null) {
+                if (fieldPoseKnown) {
+                    // Correct translation only. Pinpoint remains the heading source.
+                    Pose row = Constants.uprightTagRow(audienceSide, targetBlue);
+                    double ex = row.x() - observed.x(), ey = row.y() - observed.y();
+                    double error = Math.hypot(ex, ey);
+                    double x = fieldPose.x() + ex, y = fieldPose.y() + ey;
+                    if (error >= 0.5 && error <= 12 && x >= 0 && x <= 144 && y >= 0 && y <= 144) {
+                        fieldPose = new Pose(x, y, fieldPose.heading());
+                        follower.setPose(fieldPose);
+                        sightingStableSince = 0;
+                        hiveUpdates++;
+                    }
+                } else {
+                    hiveAimReferences[targetIndex] = observed;
+                    hiveUpdates++;
+                }
+            }
         } else {
             sightingStableSince = 0;
             pendingHiveReference = null;
         }
+        telemetry.addData("Hive updates", hiveUpdates);
         boolean tape = !fieldPoseKnown && tapeReference[targetIndex];
         Pose hiveAimReference = fieldPoseKnown ? null : hiveAimReferences[targetIndex];
         Pose cell = fieldPoseKnown ? Constants.hiveCellTarget(audienceSide, targetBlue) : hiveAimReference;
@@ -318,7 +343,6 @@ public class teleop extends OpMode {
             telemetry.addData("Hive center XY (in)", "%.1f, %.1f", cell.x(), cell.y());
         }
         boolean confirmedFrame = cell != null;
-        boolean poseReady = pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
         boolean tracking = poseReady && !turretCenteredMode && !manualTurret && !resetRequested && !outtakeRunning;
         // Keep the existing standalone start-relative target in the same frame as Pinpoint velocity.
         if (!confirmedFrame) cell = fieldToLocalAimFrame.invert().compose(turret.standaloneGoal());
@@ -400,30 +424,45 @@ public class teleop extends OpMode {
                 tracking ? effectiveRange : speedRange, Double.NaN));
         double movingTps = mirrorSpeed ? active.movingSpeed(speedRange, effectiveRange, preset) : solution.tps;
         double baseShotTarget = tracking ? movingTps : stationaryTps;
-        // Standalone tag positions are in Pinpoint's local frame. A driver sighting
-        // of field +X establishes the missing rotation without resetting odometry.
+        // Record which local direction corresponds to field +X. The intake
+        // is facing field -Y when square to the Hive from the score-table wall.
         if (hiveTrial() && !fieldPoseKnown) {
-            if (gamepad1.right_stick_button && !trialHeadingButton && poseReady && chassisStill()) {
-                trialRightHeading = fieldPose.heading();
+            boolean down = gamepad1.left_stick_button;
+            boolean right = gamepad1.right_stick_button;
+            if ((down || right) && !trialHeadingButton) {
+                if (down && right) headingStatus = "Press only one stick";
+                else if (!poseReady || !chassisStill() || !Double.isFinite(fieldPose.heading())) {
+                    headingStatus = "Stop, release and click again";
+                } else if (shootingEnabled || blockerRequested || reversing) {
+                    headingStatus = "Turn feed off and click again";
+                } else {
+                    trialRightHeading = fieldPose.heading() + (down ? Math.PI / 2 : 0);
+                    headingStatus = down ? "Set facing down" : "Set facing right";
+                    RobotLog.ii("HiveFrame", "intake=%s localDeg=%.1f fieldRightDeg=%.1f",
+                            down ? "down" : "right", Math.toDegrees(fieldPose.heading()),
+                            Math.toDegrees(trialRightHeading));
+                }
             }
-            trialHeadingButton = gamepad1.right_stick_button;
-            telemetry.addData("Field right", Double.isFinite(trialRightHeading)
-                    ? "Set / tag-based XY" : "Face blue wall, stop, click G1 RS");
+            trialHeadingButton = down || right;
+            telemetry.addData("G1 L3 down / R3 right", headingStatus);
         }
         double trialShift = 0;
         double rightHeading = fieldPoseKnown ? 0 : trialRightHeading;
         boolean zoneKnown = fieldPoseKnown || (Double.isFinite(rightHeading) && confirmedFrame && !tape);
-        double zoneX = fieldPose.x(), zoneY = fieldPose.y();
+        Pose zonePose = fieldPose;
         if (hiveTrial() && zoneKnown && !fieldPoseKnown) {
-            Pose opening = Constants.hiveCellTarget(audienceSide, targetBlue);
-            Pose relative = new Pose(cell.x(), cell.y(), rightHeading).invert().compose(fieldPose);
-            zoneX = opening.x() + relative.x();
-            zoneY = opening.y() + relative.y();
+            Pose row = Constants.uprightTagRow(audienceSide, targetBlue);
+            zonePose = row.compose(new Pose(cell.x(), cell.y(), rightHeading).invert()).compose(fieldPose);
+            telemetry.addData("Tag field X/Y/deg", "%.1f / %.1f / %.1f",
+                    zonePose.x(), zonePose.y(), Math.toDegrees(zonePose.heading()));
         }
+        double zoneX = zonePose.x(), zoneY = zonePose.y();
         if (trial != null && !referenced) {
             double adjustment = ShotTable.trialZoneAdjustment(zoneKnown, zoneX, zoneY, gamepad1.x);
-            baseShotTarget += adjustment;
+            double cornerBoost = ShotTable.cornerTestBoost(trial.distance);
+            baseShotTarget += adjustment + cornerBoost;
             if (!calibrating) {
+                telemetry.addData("Corner test (TPS)", "+%.1f at %.1f in", cornerBoost, trial.distance);
                 telemetry.addData("Zone speed", "+%.1f TPS / %s", 50 + adjustment,
                         zoneKnown ? "Field XY" : "Standalone: hold G1 X for center");
             }
@@ -507,7 +546,10 @@ public class teleop extends OpMode {
         // A staged stack can slow the intake, but never interrupts an open feed.
         sequence.observe(intakeRunning && !blockerOpen,
                 intake.leftCurrentAmps() + intake.rightCurrentAmps(), intake.currentSampleAgeMs(), now);
-        if (sequence.stacked() && !blockerOpen) {
+        if (hiveTrial()) {
+            intake.runCompetitionFeed(intakeRunning, reversing, sequence.stacked() && !blockerOpen,
+                    shootingEnabled || blockerOpen);
+        } else if (sequence.stacked() && !blockerOpen) {
             intake.holdStack();
         } else {
             intake.runTeleOp(intakeRunning, reversing);
@@ -620,6 +662,14 @@ public class teleop extends OpMode {
         String turretMode = turretCenteredMode ? "Centered" : resetStartPose != null ? "Reset"
                 : outtakeRunning ? "Paused" : holdTurret ? "Hold (D-right resumes)"
                 : manualTurret ? "Manual X/B" : !poseReady ? "Pose unavailable" : "Tracking";
+        // The standalone tag reference is local. Use the same field transform as
+        // the shot zones, including rotation, without changing the follower pose.
+        Pose displayPose = poseReady && zoneKnown ? zonePose : null;
+        boolean aiming = tracking && confirmedFrame && Double.isFinite(velocity.omega);
+        aimField.update(displayPose, pivot, aiming ? cell : null, turret.tagConfirmed());
+        telemetry.addData("Panels Field", !poseReady ? "Waiting for Pinpoint"
+                : fieldPoseKnown ? "Field pose" : displayPose != null ? "Tag estimate"
+                : "Need tags and heading: L3 down / R3 right");
         telemetry.addData("G2 RS turret command", "%s %+.1f deg / %.4f", turretMode,
                 turret.commandedAngleDegrees(), turret.turretServo.getPosition());
         boolean monitoringFeed = flywheelTarget > 0 && (autoFeed || blockerOpen);
@@ -673,39 +723,39 @@ public class teleop extends OpMode {
         telemetry.update();
     }
 
-    private void confirmHiveAimReference(Pose fieldPose, boolean audienceSide, int pair) {
-        if (hiveAimReferences[pair + (audienceSide ? 0 : 1)] != null) {
-            return;
-        }
+    private int hiveUpdates;
+
+    private Pose confirmHiveAimReference(Pose fieldPose, boolean audienceSide) {
         long now = System.nanoTime();
         double angle = turret.commandedAngleDegrees();
         if (!chassisStill() || sightingStableSince == 0 || Math.abs(angle - sightingTurretAngle) > 1) {
             sightingStableSince = now;
             sightingTurretAngle = angle;
             pendingHiveReference = null;
-            return;
+            return null;
         }
         if (now - sightingStableSince < HIVE_REFERENCE_SETTLE_NS) {
-            return;
+            return null;
         }
         HiveAimObservation observation = turret.observeHiveAimPoint(fieldPose);
         if (observation == null || observation.audienceSide != audienceSide) {
             pendingHiveReference = null;
-            return;
+            return null;
         }
         if (pendingHiveReference != null && observation.timestamp == pendingHiveReference.timestamp) {
-            return;
+            return null;
         }
         if (pendingHiveReference != null && observation.audienceSide == pendingHiveReference.audienceSide
                 && Math.hypot(observation.point.x() - pendingHiveReference.point.x(),
                         observation.point.y() - pendingHiveReference.point.y()) <= HIVE_REFERENCE_AGREEMENT_IN) {
-            hiveAimReferences[pair + (observation.audienceSide ? 0 : 1)] = new Pose(
+            Pose average = new Pose(
                     (observation.point.x() + pendingHiveReference.point.x()) / 2,
                     (observation.point.y() + pendingHiveReference.point.y()) / 2);
-            pendingHiveReference = null;
-        } else {
             pendingHiveReference = observation;
+            return average;
         }
+        pendingHiveReference = observation;
+        return null;
     }
 
     private void reportPinpoint() {
@@ -793,7 +843,7 @@ public class teleop extends OpMode {
                 Pose measured = resetMeasurement.get();
                 if (resetStartPose != null) {
                     if (measured != null) {
-                        current = new Pose(measured.x(), measured.y(), current.heading());
+                        current = new Pose(measured.x(), measured.y(), measured.heading());
                         follower.setPose(current);
                         java.util.Arrays.fill(hiveAimReferences, null);
                         java.util.Arrays.fill(tapeReference, false);
@@ -832,7 +882,13 @@ public class teleop extends OpMode {
         long settleTime = Constants.LIMELIGHT_ROTATES_WITH_TURRET ? TURRET_SETTLE_NS : 0;
         if (resetStartPose != null && resetMeasurement == null
                 && now - resetStartedAt >= settleTime && now - resetRetryAt >= 0) {
-            double heading = current.heading();
+            if (!fieldPoseKnown && !Double.isFinite(trialRightHeading) && hiveTrial()) {
+                resetStatus = "Set field heading with L3 down or R3 right first";
+                resetStartPose = null;
+                return current;
+            }
+            double heading = !fieldPoseKnown && Double.isFinite(trialRightHeading)
+                    ? current.heading() - trialRightHeading : current.heading();
             double turretAngle = resetTurretAngle;
             resetMeasurement = visionWorker.submit(() -> megaTag.measure(heading, turretAngle));
             resetStatus = "Reading MegaTag2 at " + turretAngle + " deg";
@@ -881,5 +937,6 @@ public class teleop extends OpMode {
             turret.setFlywheelVelocity(0);
             turret.stopTracking();
         }
+        aimField.clear();
     }
 }
