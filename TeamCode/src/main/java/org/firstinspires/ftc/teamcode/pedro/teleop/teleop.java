@@ -36,8 +36,8 @@ import java.util.concurrent.TimeUnit;
 @TeleOp(name = "Legacy field map", group = "Tuners")
 public class teleop extends OpMode {
 
-    private static final double PRECISION_DRIVE_SCALE = 0.75;
-    private static final double PRECISION_TURN_SCALE = 0.60;
+    private static final double PRECISION_DRIVE_SCALE = 0.50;
+    private static final double PRECISION_TURN_SCALE = 0.40;
     private static final int FLYWHEEL_TRIM_STEP_TPS = 20;
     private final FlywheelReadiness readiness = new FlywheelReadiness();
     private final AimField aimField = new AimField();
