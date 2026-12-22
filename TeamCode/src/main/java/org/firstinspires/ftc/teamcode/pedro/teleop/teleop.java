@@ -36,6 +36,8 @@ import java.util.concurrent.TimeUnit;
 @TeleOp(name = "Legacy field map", group = "Tuners")
 public class teleop extends OpMode {
 
+    private static final double PRECISION_DRIVE_SCALE = 0.75;
+    private static final double PRECISION_TURN_SCALE = 0.60;
     private static final int FLYWHEEL_TRIM_STEP_TPS = 20;
     private final FlywheelReadiness readiness = new FlywheelReadiness();
     private final AimField aimField = new AimField();
@@ -192,11 +194,17 @@ public class teleop extends OpMode {
 
     @Override
     public void loop() {
-        follower.manual(
-                -gamepad1.left_stick_y,
-                -gamepad1.left_stick_x,
-                -gamepad1.right_stick_x
-        );
+        // REV M1 defaults to Circle/B. Only change the drive inputs after START.
+        boolean precisionDrive = hiveTrial() && gamepad1.b;
+        double driveScale = precisionDrive ? PRECISION_DRIVE_SCALE : 1.0;
+        double turnScale = precisionDrive ? PRECISION_TURN_SCALE : 1.0;
+        double leftY = gamepad1.left_stick_y;
+        double leftX = gamepad1.left_stick_x;
+        double rightX = gamepad1.right_stick_x;
+        follower.manual(-leftY * driveScale, -leftX * driveScale, -rightX * turnScale);
+        if (hiveTrial()) {
+            telemetry.addData("G1 M1 / Circle drive", "Drive %.0f%% / Turn %.0f%%", driveScale * 100, turnScale * 100);
+        }
 
         long now = System.nanoTime();
         double dt = Math.min(0.05, (now - lastManualUpdate) * 1e-9);
