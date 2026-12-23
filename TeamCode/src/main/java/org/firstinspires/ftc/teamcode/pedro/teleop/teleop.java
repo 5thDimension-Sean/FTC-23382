@@ -12,6 +12,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.RobotLog;
 import org.firstinspires.ftc.teamcode.pedro.ShotTable;
+import org.firstinspires.ftc.teamcode.pedro.PairBlocker;
 import org.firstinspires.ftc.teamcode.pedro.FlywheelReadiness;
 import org.firstinspires.ftc.teamcode.pedro.PollenSequence;
 
@@ -109,6 +110,9 @@ public class teleop extends OpMode {
     private static final double LOADER_UNITS_PER_SEC = 0.15;
     private static final double TURRET_DEG_PER_SEC = 120;
     private boolean intakeRunning;
+    private static final boolean DEFAULT_PAIRED_FIRE = true;
+    private final PairBlocker pairBlocker = new PairBlocker();
+    private boolean pairedFire;
     private boolean blockerToggledOpen;
     private boolean shootingEnabled;
     private boolean blockerWasOpen;
@@ -119,6 +123,7 @@ public class teleop extends OpMode {
 
     @Override
     public void init() {
+        pairedFire = hiveTrial() && DEFAULT_PAIRED_FIRE;
         shotPrefs = hardwareMap.appContext.getSharedPreferences(
                 hiveTrial() ? "hiveFlightTrialV1" : "hiveShotCalibration", 0);
         if (hiveTrial()) shots = ShotTable.HIVE_V1;
@@ -157,6 +162,10 @@ public class teleop extends OpMode {
         }
 
         telemetry.addData("Team selection", Constants.selectedTeam);
+        if (hiveTrial()) {
+            if (gamepad2.dpadUpWasPressed()) pairedFire = !pairedFire;
+            telemetry.addData("Fire mode (G2 D-pad Up during INIT)", pairedFire ? "Pairs" : "Continuous");
+        }
         telemetry.addData("Pose source", fieldPoseKnown ? "Auto field pose" : "Standalone");
         follower.localizer.update();
         if (gamepad2.yWasPressed()
@@ -543,9 +552,15 @@ public class teleop extends OpMode {
                 && Double.isFinite(velocity.omega) && (!calibrating || chassisStill());
         boolean movingTrial = hiveTrial() && !calibrating && Math.hypot(vx, vy) > 5;
         if (movingTrial) minFeedTps = shotTarget - FlywheelReadiness.MOVING_ENTRY_TPS;
-        boolean shooting = hiveTrial()
+        boolean shooting = pairedFire
+                ? readiness.driverFeed(autoFeed && validTrial, shotTarget, flywheelVelocity, now, movingTrial)
+                : hiveTrial()
                 ? readiness.trialFeed(autoFeed && validTrial, shotTarget, flywheelVelocity, now, movingTrial)
                 : readiness.update(autoFeed && tracking && confirmedFrame && tagReady, shotTarget, flywheelVelocity, now);
+        if (pairedFire) {
+            shooting = pairBlocker.update(shooting, shotTarget, flywheelVelocity, now);
+            telemetry.addData("Paired blocker", pairBlocker.phase());
+        }
         automaticBurst = shooting;
         boolean blockerOpen = reversing || manualBlockerOpen || (blockerRequested && (!shootingEnabled || shooting));
         turret.moveBlocker(blockerOpen ? "open" : "close");
@@ -574,6 +589,7 @@ public class teleop extends OpMode {
                 : hiveTrial() && !validTrial ? "Held: " + (turret.isHiveCellTipped(audienceSide)
                         ? "Hive tipped" : !tagReady ? "Need upright AprilTags" : calibrating ? "Stop to calibrate" : trialState)
                 : noSpeed ? "Check flywheel and encoder" : flywheelTarget <= 0 ? "Zero target"
+                : pairedFire ? "Pairs: " + pairBlocker.phase()
                 : shooting && hiveTrial() ? "Rapid fire"
                 : movingTrial ? "Moving: waiting for +/-45 TPS"
                 : FlywheelReadiness.precision(shotTarget)

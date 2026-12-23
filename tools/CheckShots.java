@@ -1,3 +1,4 @@
+import org.firstinspires.ftc.teamcode.pedro.PairBlocker;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.HiveTarget;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.HiveTarget.Row;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.TurretTravel;
@@ -104,7 +105,30 @@ public class CheckShots {
         System.out.println("3TIP home, wall, rolling shot, feed interlocks and rapid fire passed");
     }
 
+    private static void checkPairBlocker() {
+        PairBlocker gate = new PairBlocker();
+        long ms = 1_000_000L;
+        if (gate.update(false, 1500, 1500, 0)
+                || !gate.update(true, 1500, 1500, 10*ms)
+                || !gate.update(true, 1500, 1340, 229*ms)
+                || gate.update(true, 1500, 1340, 230*ms)
+                || gate.update(true, 1500, 1400, 349*ms)
+                || !gate.update(true, 1500, 1400, 350*ms)
+                || gate.update(true, 1500, 1360, 570*ms)
+                || gate.update(true, 1500, 1500, 600*ms)
+                || gate.update(true, 1500, 1500, 969*ms)
+                || gate.update(true, 1500, 1420, 980*ms)
+                || gate.update(true, 1500, 1500, 1300*ms)
+                || gate.update(true, 1500, 1500, 1379*ms)
+                || !gate.update(true, 1500, 1500, 1380*ms)
+                || gate.update(false, 1500, 1500, 1400*ms)
+                || !gate.update(true, 1500, 1500, 1410*ms)
+                || gate.update(true, 1500, Double.NaN, 1420*ms))
+            throw new AssertionError("TeleOp pair timing, recovery or cancel");
+    }
+
     public static void main(String[] args) {
+        checkPairBlocker();
         checkTagTargets();
         checkAutoShots();
         check(0.274, TurretTravel.servoPosition(90));

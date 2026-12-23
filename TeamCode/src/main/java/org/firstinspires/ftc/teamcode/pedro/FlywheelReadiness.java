@@ -135,6 +135,19 @@ public final class FlywheelReadiness {
         return Math.max(0, target - trim);
     }
 
+    // Qualify only the first ball in TeleOp. The wheel can regain speed
+    // under load without cycling the blocker. Auto retains trialFeed limits.
+    public boolean driverFeed(boolean requested, double target, double measured, long now, boolean moving) {
+        if (!requested || !Double.isFinite(target) || target <= 0
+                || !Double.isFinite(measured) || measured < 100) {
+            return trialFeed(false, target, measured, now, moving);
+        }
+        if (!feeding) return trialFeed(true, target, measured, now, moving);
+        if (target - measured >= 80 && dipSince < 0) dipSince = now;
+        if (target - measured <= MOVING_ENTRY_TPS) dipSince = -1;
+        return true;
+    }
+
     public static boolean precision(double target) {
         return target > 1550;
     }
