@@ -243,9 +243,9 @@ public class CheckShots {
         check(1594, trial.trialShot(78.4, 0, 0, 0, false, 0).tps);
         check(0, ShotTable.cornerTestBoost(77.5));
         check(0, ShotTable.cornerTestBoost(90));
-        check(20, ShotTable.cornerTestBoost(93.32));
-        check(40, ShotTable.cornerTestBoost(96.64));
-        check(40, ShotTable.cornerTestBoost(97));
+        check(30, ShotTable.cornerTestBoost(93.32));
+        check(60, ShotTable.cornerTestBoost(96.64));
+        check(60, ShotTable.cornerTestBoost(97));
         check(0, ShotTable.cornerTestBoost(97.01));
         check(0, ShotTable.cornerTestBoost(Double.NaN));
         check(1640, trial.trialShot(90, 0, 0, 0, false, 0).tps);
