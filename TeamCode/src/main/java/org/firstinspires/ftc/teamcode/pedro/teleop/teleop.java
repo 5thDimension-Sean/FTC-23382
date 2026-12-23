@@ -110,9 +110,7 @@ public class teleop extends OpMode {
     private static final double LOADER_UNITS_PER_SEC = 0.15;
     private static final double TURRET_DEG_PER_SEC = 120;
     private boolean intakeRunning;
-    private static final boolean DEFAULT_PAIRED_FIRE = true;
-    private final PairBlocker pairBlocker = new PairBlocker();
-    private boolean pairedFire;
+    private PairBlocker pairBlocker;
     private boolean blockerToggledOpen;
     private boolean shootingEnabled;
     private boolean blockerWasOpen;
@@ -123,7 +121,7 @@ public class teleop extends OpMode {
 
     @Override
     public void init() {
-        pairedFire = hiveTrial() && DEFAULT_PAIRED_FIRE;
+        pairBlocker = new PairBlocker();
         shotPrefs = hardwareMap.appContext.getSharedPreferences(
                 hiveTrial() ? "hiveFlightTrialV1" : "hiveShotCalibration", 0);
         if (hiveTrial()) shots = ShotTable.HIVE_V1;
@@ -163,8 +161,8 @@ public class teleop extends OpMode {
 
         telemetry.addData("Team selection", Constants.selectedTeam);
         if (hiveTrial()) {
-            if (gamepad2.dpadUpWasPressed()) pairedFire = !pairedFire;
-            telemetry.addData("Fire mode (G2 D-pad Up during INIT)", pairedFire ? "Pairs" : "Continuous");
+            if (gamepad2.dpadUpWasPressed()) pairBlocker.cycleMode();
+            telemetry.addData("Fire mode (G2 D-pad Up during INIT)", pairBlocker.mode());
         }
         telemetry.addData("Pose source", fieldPoseKnown ? "Auto field pose" : "Standalone");
         follower.localizer.update();
@@ -552,6 +550,11 @@ public class teleop extends OpMode {
                 && Double.isFinite(velocity.omega) && (!calibrating || chassisStill());
         boolean movingTrial = hiveTrial() && !calibrating && Math.hypot(vx, vy) > 5;
         if (movingTrial) minFeedTps = shotTarget - FlywheelReadiness.MOVING_ENTRY_TPS;
+        boolean pairedFire = hiveTrial() && pairBlocker.select(
+                poseReady && confirmedFrame ? pivotDistance : Double.NaN, automaticBurst, now);
+        if (hiveTrial()) {
+            telemetry.addData("Fire mode", "%s / %s", pairBlocker.mode(), pairedFire ? "Paired" : "Rapid");
+        }
         boolean shooting = pairedFire
                 ? readiness.driverFeed(autoFeed && validTrial, shotTarget, flywheelVelocity, now, movingTrial)
                 : hiveTrial()

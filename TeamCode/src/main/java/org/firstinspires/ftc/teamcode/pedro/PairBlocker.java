@@ -2,7 +2,12 @@ package org.firstinspires.ftc.teamcode.pedro;
 
 /** TeleOp only. Each timed pulse assumes one ball passes the blocker. */
 public final class PairBlocker {
-    private static final long PULSE_NS = 220_000_000L;
+    public enum Mode { AUTO, RAPID, PAIRED }
+    private static final double RAPID_IN = 80;
+    private static final double PAIRED_IN = 85;
+    private Mode mode = Mode.AUTO;
+    private boolean paired;
+    private static final long PULSE_NS = 100_000_000L;
     private static final long GAP_NS = 120_000_000L;
     private static final long MIN_RECOVERY_NS = 400_000_000L;
     private static final long STABLE_NS = 80_000_000L;
@@ -15,6 +20,32 @@ public final class PairBlocker {
     private boolean stable;
 
     public String phase() { return phase.name(); }
+
+    public Mode mode() { return mode; }
+
+    public void cycleMode() {
+        mode = mode == Mode.AUTO ? Mode.RAPID : mode == Mode.RAPID ? Mode.PAIRED : Mode.AUTO;
+        paired = mode == Mode.PAIRED;
+        phase = Phase.WAITING;
+        stable = false;
+    }
+
+    // Only a confirmed pivot-to-Hive range can change Auto's last selection.
+    public boolean select(double inches, boolean wasFeeding, long now) {
+        if (mode != Mode.AUTO || !Double.isFinite(inches) || inches <= 0) return paired;
+        if (inches <= RAPID_IN) {
+            paired = false;
+            phase = Phase.WAITING;
+            stable = false;
+        } else if (!paired && inches >= PAIRED_IN) {
+            paired = true;
+            // Close an ongoing rapid stream and let the wheel recover before the first pair.
+            phase = wasFeeding ? Phase.RECOVERY : Phase.WAITING;
+            changedAt = now;
+            stable = false;
+        }
+        return paired;
+    }
 
     public boolean update(boolean permitted, double target, double measured, long now) {
         if (!permitted || !Double.isFinite(target) || target <= 0

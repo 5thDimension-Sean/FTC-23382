@@ -105,19 +105,45 @@ public class CheckShots {
         System.out.println("3TIP home, wall, rolling shot, feed interlocks and rapid fire passed");
     }
 
+    private static void checkFireMode() {
+        PairBlocker gate = new PairBlocker();
+        long ms = 1_000_000L;
+        if (gate.mode() != PairBlocker.Mode.AUTO || gate.select(82, false, 0)
+                || gate.select(84.99, false, 0) || !gate.select(85, false, 0)
+                || !gate.select(80.01, false, 0) || !gate.select(Double.NaN, false, 0)
+                || !gate.update(true, 1500, 1500, 0)
+                || gate.select(80, true, 10*ms) || gate.select(83, true, 20*ms)
+                || !gate.select(86, true, 30*ms)
+                || gate.update(true, 1500, 1500, 30*ms)
+                || gate.update(true, 1500, 1500, 429*ms)
+                || !gate.update(true, 1500, 1500, 430*ms))
+            throw new AssertionError("Auto thresholds or rapid-to-pair recovery");
+        gate.cycleMode();
+        if (gate.mode() != PairBlocker.Mode.RAPID || gate.select(96, false, 0))
+            throw new AssertionError("Forced rapid");
+        gate.cycleMode();
+        if (gate.mode() != PairBlocker.Mode.PAIRED || !gate.select(48, false, 0))
+            throw new AssertionError("Forced paired");
+        gate.cycleMode();
+        if (gate.mode() != PairBlocker.Mode.AUTO || gate.select(82, false, 0))
+            throw new AssertionError("Return to auto");
+        System.out.println("Auto range switching, recovery and manual modes passed");
+    }
+
     private static void checkPairBlocker() {
         PairBlocker gate = new PairBlocker();
         long ms = 1_000_000L;
         if (gate.update(false, 1500, 1500, 0)
                 || !gate.update(true, 1500, 1500, 10*ms)
-                || !gate.update(true, 1500, 1340, 229*ms)
-                || gate.update(true, 1500, 1340, 230*ms)
-                || gate.update(true, 1500, 1400, 349*ms)
-                || !gate.update(true, 1500, 1400, 350*ms)
-                || gate.update(true, 1500, 1360, 570*ms)
-                || gate.update(true, 1500, 1500, 600*ms)
-                || gate.update(true, 1500, 1500, 969*ms)
-                || gate.update(true, 1500, 1420, 980*ms)
+                || !gate.update(true, 1500, 1340, 109*ms)
+                || gate.update(true, 1500, 1340, 110*ms)
+                || gate.update(true, 1500, 1400, 229*ms)
+                || !gate.update(true, 1500, 1400, 230*ms)
+                || !gate.update(true, 1500, 1360, 329*ms)
+                || gate.update(true, 1500, 1360, 330*ms)
+                || gate.update(true, 1500, 1500, 360*ms)
+                || gate.update(true, 1500, 1500, 729*ms)
+                || gate.update(true, 1500, 1420, 730*ms)
                 || gate.update(true, 1500, 1500, 1300*ms)
                 || gate.update(true, 1500, 1500, 1379*ms)
                 || !gate.update(true, 1500, 1500, 1380*ms)
@@ -128,6 +154,7 @@ public class CheckShots {
     }
 
     public static void main(String[] args) {
+        checkFireMode();
         checkPairBlocker();
         checkTagTargets();
         checkAutoShots();
