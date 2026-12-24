@@ -262,6 +262,17 @@ public class CheckShots {
     }
 
     private static void checkPairBlocker() {
+        PairBlocker auto = PairBlocker.autonomous(PairBlocker.Mode.AUTO);
+        long nanos = 1_000_000L;
+        if (!auto.select(90, false, 0)
+                || !auto.update(true, 1500, 1500, 0)
+                || auto.update(true, 1500, 1500, 100*nanos)
+                || !auto.update(true, 1500, 1500, 220*nanos)
+                || auto.update(true, 1500, 1500, 320*nanos)
+                || auto.update(true, 1500, 1500, 400*nanos)
+                || auto.update(true, 1500, 1500, 619*nanos)
+                || !auto.update(true, 1500, 1500, 620*nanos))
+            throw new AssertionError("Audience auto must wait 300 ms between pairs");
         PairBlocker gate = new PairBlocker();
         long ms = 1_000_000L;
         if (gate.update(false, 1500, 1500, 0)

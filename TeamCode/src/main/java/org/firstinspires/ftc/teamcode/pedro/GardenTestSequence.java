@@ -4,7 +4,7 @@ package org.firstinspires.ftc.teamcode.pedro;
 public final class GardenTestSequence {
     public enum Stage { WAIT_PINPOINT, PRELOAD, CLEAR_SHOT, GARDEN, COLLECT, BACK_UP, REENTER, CROSS, FAR_SHOT, FAR_CLEAR, FLOWER_IN, FLOWER_COLLECT,
         FLOWER_BACK, FLOWER_RETURN, FLOWER_FINISH, FLOWER_SHOT, FLOWER_CLEAR, STOPPED }
-    private PairBlocker gate = new PairBlocker(PairBlocker.Mode.PAIRED);
+    private PairBlocker gate = PairBlocker.autonomous(PairBlocker.Mode.PAIRED);
     private Stage stage = Stage.WAIT_PINPOINT;
     private long since;
     private long readySince = -1;
@@ -85,7 +85,7 @@ public final class GardenTestSequence {
         // Stay deployed until a future departure path clears the flower.
         if (next == Stage.FLOWER_COLLECT) deployed = true;
         if (next == Stage.FAR_SHOT || next == Stage.FLOWER_SHOT) {
-            gate = new PairBlocker(PairBlocker.Mode.PAIRED);
+            gate = PairBlocker.autonomous(PairBlocker.Mode.PAIRED);
             pulses = 0;
             readySince = -1;
         }

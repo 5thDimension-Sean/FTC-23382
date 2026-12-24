@@ -49,7 +49,7 @@ public abstract class Audience3Tip extends OpMode {
     private final AimField aimField = new AimField();
     private final nectarSensors balls = new nectarSensors();
     private final HiveAutoShot shooter = new HiveAutoShot();
-    private final PairBlocker cadence = new PairBlocker();
+    private final PairBlocker cadence = PairBlocker.autonomous(PairBlocker.Mode.AUTO);
     private final PollenSequence stack = new PollenSequence();
     private Follower drive;
     private GoBildaPinpointDriver pinpoint;

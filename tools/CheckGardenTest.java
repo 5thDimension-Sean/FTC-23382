@@ -88,10 +88,10 @@ public class CheckGardenTest {
         require(replay.open());
         tick(replay, 2791, 1320, false);
         require(!replay.open() && replay.pulses() == 2);
-        tick(replay, 3041, 1420, false);
+        tick(replay, 3091, 1420, false);
         require(replay.open());
-        tick(replay, 3141, 1300, false);
-        tick(replay, 3261, 1380, false);
+        tick(replay, 3191, 1300, false);
+        tick(replay, 3311, 1380, false);
         require(!replay.open() && replay.pulses() == 3);
         tick(replay, 3400, 1420, false);
         require(replay.open());
@@ -120,19 +120,19 @@ public class CheckGardenTest {
         tick(fast, 551, 1420, false);
         tick(fast, 671, 1420, false);
         tick(fast, 771, 1420, false);
-        tick(fast, 1020, 1570, false);
+        tick(fast, 1070, 1570, false);
         require(!fast.open());
-        tick(fast, 1021, 1420, false);
+        tick(fast, 1071, 1420, false);
         require(fast.open());
-        tick(fast, 1121, 1420, false);
+        tick(fast, 1171, 1420, false);
         require(!fast.open());
         GardenTestSequence slow = new GardenTestSequence(0, true, 1400);
         for (int t : new int[]{0, 451, 551, 671, 771}) tick(slow, t, 1420, false);
-        tick(slow, 1021, 1419, false);
+        tick(slow, 1071, 1419, false);
         require(!slow.open());
-        tick(slow, 1022, 1420, false);
+        tick(slow, 1072, 1420, false);
         require(slow.open());
-        System.out.println("Red corner feed threshold and 250 ms pair pause passed");
+        System.out.println("Red corner feed threshold and 300 ms pair pause passed");
         require(GardenTestSequence.farTps(31.85, 46.5, 122) == 1413);
         require(GardenTestSequence.farTps(36, 46.5, 122) > GardenTestSequence.farTps(31.85, 46.5, 122));
         require(GardenTestSequence.farTps(Double.NaN, 46.5, 122) == 0);
@@ -278,7 +278,7 @@ public class CheckGardenTest {
                 if (!previous && s.open()) {
                     flowerOpens++;
                     require(dt >= 750);
-                    if (flowerOpens == 3) require(dt >= 1900 && dt-closedAt >= 250);
+                    if (flowerOpens == 3) require(dt >= 1900 && dt-closedAt >= 300);
                     else if (flowerOpens > 1) require(dt-closedAt >= 120);
                 }
             }

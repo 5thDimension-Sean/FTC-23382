@@ -12,8 +12,8 @@ public final class CheckPairedFeed {
                     boolean open = feed.updateWindow(t, window - t, true, true);
                     if (open && !old) count++;
                     if (step == 1) {
-                        int phase = t % 960;
-                        boolean expected = t < (window / 1000) * 960
+                        int phase = t % 860;
+                        boolean expected = t < (window / 1000) * 860
                                 && (phase < 220 || (phase >= 340 && phase < 560));
                         if (open != expected) throw new AssertionError("Unexpected gate at " + t);
                     }
@@ -27,8 +27,8 @@ public final class CheckPairedFeed {
         if (f.update(0, false, true) || !f.update(10, true, true)
                 || f.update(100, false, false) || f.update(219, true, true)
                 || f.update(220, false, true) || !f.update(300, true, true)
-                || f.update(520, true, true) || f.update(919, true, true)
-                || !f.update(920, true, true)) throw new AssertionError("Recovery timing");
+                || f.update(520, true, true) || f.update(819, true, true)
+                || !f.update(820, true, true)) throw new AssertionError("Recovery timing");
         System.out.println("Paired feed windows and recovery passed");
     }
 }

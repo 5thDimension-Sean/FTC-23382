@@ -1,10 +1,12 @@
 package org.firstinspires.ftc.teamcode.pedro.deprecated.competition1;
 
+import org.firstinspires.ftc.teamcode.pedro.PairBlocker;
+
 /** One instance per shooting stage. Counts blocker commands, not confirmed balls. */
 final class PairedFeed {
     private static final long OPEN_MS = 220;
     private static final long BETWEEN_SHOTS_MS = 120;
-    private static final long BETWEEN_PAIRS_MS = 400;
+    private static final long BETWEEN_PAIRS_MS = PairBlocker.AUTO_RECOVERY_MS;
     private int completed;
     private boolean open;
     private double changeAt;

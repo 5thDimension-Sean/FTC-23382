@@ -1,6 +1,6 @@
 package org.firstinspires.ftc.teamcode.pedro;
 
-/** TeleOp only. Each timed pulse assumes one ball passes the blocker. */
+/** TeleOp and autonomous. Each timed pulse assumes one ball passes the blocker. */
 public final class PairBlocker {
     public enum Mode { AUTO, RAPID, PAIRED }
     private static final double RAPID_IN = 80;
@@ -9,8 +9,8 @@ public final class PairBlocker {
     private boolean paired;
     private static final long PULSE_NS = 100_000_000L;
     private static final long GAP_NS = 120_000_000L;
-    private static final long MIN_RECOVERY_NS = 400_000_000L;
-    private static final long NECTAR_RECOVERY_NS = 250_000_000L;
+    private final long recoveryNs;
+    public static final long AUTO_RECOVERY_MS = 300;
     private static final long STABLE_NS = 80_000_000L;
     private static final double TOLERANCE_TPS = 20;
 
@@ -22,7 +22,14 @@ public final class PairBlocker {
 
     public PairBlocker() { this(Mode.AUTO); }
 
-    public PairBlocker(Mode mode) {
+    public PairBlocker(Mode mode) { this(mode, 400_000_000L); }
+
+    public static PairBlocker autonomous(Mode mode) {
+        return new PairBlocker(mode, AUTO_RECOVERY_MS * 1_000_000L);
+    }
+
+    private PairBlocker(Mode mode, long recoveryNs) {
+        this.recoveryNs = recoveryNs;
         this.mode = mode;
         paired = mode == Mode.PAIRED;
     }
@@ -99,7 +106,7 @@ public final class PairBlocker {
                 break;
             case RECOVERY:
                 if (minimumTps > 0) {
-                    if (elapsed < NECTAR_RECOVERY_NS || measured < minimumTps) return false;
+                    if (elapsed < recoveryNs || measured < minimumTps) return false;
                     phase = Phase.FIRST;
                     break;
                 }
@@ -109,7 +116,7 @@ public final class PairBlocker {
                 }
                 if (!stable) stableSince = now;
                 stable = true;
-                if (elapsed < MIN_RECOVERY_NS || now - stableSince < STABLE_NS) return false;
+                if (elapsed < recoveryNs || now - stableSince < STABLE_NS) return false;
                 phase = Phase.FIRST;
                 break;
         }
