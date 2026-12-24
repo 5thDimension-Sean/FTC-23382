@@ -10,13 +10,13 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 
-final class TunerRunLog {
+public final class TunerRunLog {
     private final String directory;
     private final String[] keys;
     private File file;
     private File pending;
 
-    TunerRunLog(String directory, String... keys) {
+    public TunerRunLog(String directory, String... keys) {
         this.directory = directory;
         this.keys = keys;
     }
@@ -26,7 +26,7 @@ final class TunerRunLog {
     private long nextSampleNs;
     private long nextFlushNs;
 
-    void start() {
+    public void start() {
         File folder = new File(AppUtil.FIRST_FOLDER, directory);
         file = new File(folder, "run-" + System.currentTimeMillis() + ".csv");
         pending = new File(folder, file.getName() + ".part");
@@ -47,17 +47,24 @@ final class TunerRunLog {
         nextSampleNs = nextFlushNs = 0;
     }
 
-    String status() {
+    public String status() {
         return status;
     }
 
     void sample(double... values) {
+        record(true, values);
+    }
+
+    // TeleOp already publishes its own Panels packet.
+    public void record(boolean publishPanels, double... values) {
         long elapsed = System.nanoTime() - startNs;
         if (elapsed < nextSampleNs) return;
         nextSampleNs = elapsed + 20_000_000L;
-        TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
-        for (int i = 0; i < keys.length; i++) panels.addData(keys[i], values[i]);
-        panels.update();
+        if (publishPanels) {
+            TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
+            for (int i = 0; i < keys.length; i++) panels.addData(keys[i], values[i]);
+            panels.update();
+        }
 
         if (csv == null) return;
         try {
@@ -74,7 +81,7 @@ final class TunerRunLog {
         }
     }
 
-    void close() {
+    public void close() {
         finish(true);
     }
 

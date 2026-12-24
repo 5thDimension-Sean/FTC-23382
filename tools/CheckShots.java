@@ -1,8 +1,10 @@
 import org.firstinspires.ftc.teamcode.pedro.PairBlocker;
+import org.firstinspires.ftc.teamcode.pedro.FlowerAlign;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.HiveTarget;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.HiveTarget.Row;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.TurretTravel;
 import org.firstinspires.ftc.teamcode.pedro.ShotTable;
+import org.firstinspires.ftc.teamcode.pedro.TeleOpGuard;
 import org.firstinspires.ftc.teamcode.pedro.HiveAutoShot;
 import org.firstinspires.ftc.teamcode.pedro.FlywheelReadiness;
 import org.firstinspires.ftc.teamcode.pedro.PollenSequence;
@@ -35,10 +37,12 @@ public class CheckShots {
                     || t.update(blue, true, Row.SCORING_TABLE, 4, 4*ms) || !t.confirmed())
                 throw new AssertionError("Switch to table");
             t.update(blue, true, Row.UNKNOWN, Double.NaN, 5*ms);
-            if (t.permitsFeed(false, true, 5*ms) || !t.permitsFeed(true, true, 154*ms)
-                    || t.permitsFeed(true, true, 155*ms)) throw new AssertionError("Dropout");
-            t.update(blue, true, Row.AMBIGUOUS, 5, 156*ms);
-            if (t.confirmed() || !t.update(blue, true, Row.UNKNOWN, Double.NaN, 305*ms))
+            if (t.permitsFeed(false, true, 5*ms) || !t.permitsFeed(true, true, 204*ms)
+                    || !t.permitsFeed(true, true, 304*ms) || t.permitsFeed(true, true, 305*ms))
+                throw new AssertionError("Continue only an active burst for at most 300 ms");
+            t.update(blue, true, Row.AMBIGUOUS, 5, 304*ms);
+            if (t.confirmed() || t.permitsFeed(true, false, 304*ms)
+                    || !t.update(blue, true, Row.UNKNOWN, Double.NaN, 305*ms))
                 throw new AssertionError("Expired selection");
             t.update(blue, false, Row.AUDIENCE, 6, 310*ms);
             t.update(!blue, false, Row.AUDIENCE, 7, 315*ms);
@@ -103,6 +107,104 @@ public class CheckShots {
             throw new AssertionError("Missing frames must never start/restart feed or mask a contrary reading");
         }
         System.out.println("3TIP home, wall, rolling shot, feed interlocks and rapid fire passed");
+    }
+
+    // Times relative to 19:50:21.726 in the IMG_8550 run. The first
+    // confirmed frame after the dropout was at +346 ms, feed at +736 ms.
+    private static void checkCornerStop() {
+        long ms = 1_000_000L;
+        TeleOpGuard guard = new TeleOpGuard();
+        if (guard.settled(-42.9, 0) || guard.settled(-42.9, 311*ms))
+            throw new AssertionError("Wait for physical settling");
+        guard.breakSequence();
+        if (guard.settled(-42.9, 346*ms) || !guard.settled(-42.9, 453*ms))
+            throw new AssertionError("Tag loss restarted the physical settling clock");
+        FlywheelReadiness wheel = new FlywheelReadiness();
+        HiveTarget tags = new HiveTarget();
+        tags.update(true, false, Row.SCORING_TABLE, 1, 700*ms);
+        tags.update(true, false, Row.SCORING_TABLE, 2, 736*ms);
+        if (guard.refreshed() || !wheel.driverFeed(tags.permitsFeed(false, false, 736*ms),
+                1460, 1480, 736*ms, false))
+            throw new AssertionError("Ready first shot on existing aim before a new fix");
+        tags.update(true, false, Row.UNKNOWN, Double.NaN, 940*ms);
+        if (!wheel.driverFeed(tags.permitsFeed(true, true, 940*ms), 1480, 1380, 940*ms, false)
+                || wheel.driverFeed(tags.permitsFeed(true, true, 1040*ms), 1480, 1480, 1040*ms, false))
+            throw new AssertionError("Transient loss versus expired tag during rapid fire");
+        guard.referenceUpdated();
+        if (!guard.refreshed()) throw new AssertionError("Background fix");
+        guard.resetStop();
+        if (guard.refreshed()) throw new AssertionError("Old stop retained");
+        guard.settled(10, 1100*ms);
+        if (guard.settled(16, 1520*ms) || guard.settled(16, 1600*ms))
+            throw new AssertionError("Turret movement must restart camera settling");
+    }
+
+    private static void checkDriverGuards() {
+        long ms = 1_000_000L;
+        TeleOpGuard guard = new TeleOpGuard();
+        check(1280, TeleOpGuard.restart(1468, 1280));
+        check(1468, TeleOpGuard.restart(1468, 1600));
+        check(0, TeleOpGuard.restart(1468, Double.NaN));
+        check(122, TeleOpGuard.aim(122.4, 122, true));
+        check(122.4, TeleOpGuard.aim(122.4, 122, false));
+        check(123, TeleOpGuard.aim(123, 122, true));
+        if (guard.poseReady(false, 0) || guard.poseReady(true, 149*ms)
+                || !guard.poseReady(true, 150*ms) || guard.faults() != 1)
+            throw new AssertionError("Pinpoint fault hold");
+        if (!guard.accept(0, 0) || !guard.accept(.7, 0) || guard.accept(.7, 0)
+                || guard.accept(Double.NaN, 0) || guard.rejected() != 2)
+            throw new AssertionError("Cumulative tag drift");
+        if (!guard.freeze(true, true) || !guard.freeze(true, false) || guard.freeze(false, false))
+            throw new AssertionError("Burst lock through recovery");
+        guard.resetStop();
+        if (guard.accept(13, 0) || !guard.accept(7, 0))
+            throw new AssertionError("Reacquisition after movement");
+        guard.resetStop();
+        if (guard.accept(15, 0) || guard.accept(15, .1) || guard.accept(15, .2))
+            throw new AssertionError("Early relock");
+        guard.breakSequence();
+        if (guard.accept(15, .3) || guard.accept(15, .1) || guard.accept(15, .2)
+                || !guard.accept(15, 0) || guard.accept(15, 0))
+            throw new AssertionError("Consensus after movement, then drift limit");
+        guard.resetStop();
+        for (int i=0; i<8; i++) if (guard.accept(25, 0) || guard.accept(15, i*2))
+            throw new AssertionError("Oversized or walking correction");
+        double pitch = Math.PI / 4;
+        check(0, TeleOpGuard.fieldRight(-Math.PI/2, false, 13, 13, 0, 0, pitch));
+        check(0, TeleOpGuard.fieldRight(Math.PI/2, true, 13, 13, 0, 0, pitch));
+        check(0, TeleOpGuard.fieldRight(Math.PI/4, true, 13, 13/Math.sqrt(2), 6.5, 6.5, pitch));
+        if (Double.isFinite(TeleOpGuard.fieldRight(0, true, 3.75, 3.75, 0, 0, pitch))
+                || Double.isFinite(TeleOpGuard.fieldRight(0, true, 13, 13, 0, 5, pitch)))
+            throw new AssertionError("Bad tag geometry");
+        guard.observeHeading(Math.toRadians(179));
+        guard.observeHeading(Math.toRadians(-179));
+        if (Double.isFinite(guard.zoneHeading(Double.NaN))) throw new AssertionError("Early field axis");
+        guard.observeHeading(Math.PI);
+        check(Math.PI, guard.zoneHeading(Double.NaN));
+        check(0, guard.zoneHeading(0));
+        check(-6, ShotTable.trialAimShift(130, 135, 84.5));
+        if (guard.turretReady(189, -169, false, 0) || guard.turretReady(-169, -164, true, 40*ms)
+                || guard.turretReady(-164, -164, true, 749*ms) || !guard.turretReady(-164, -164, true, 750*ms))
+            throw new AssertionError("Rear sweep settling");
+        FlywheelReadiness gate = new FlywheelReadiness();
+        if (gate.driverFeed(true, 1436, 1240, 0, false)
+                || !gate.driverFeed(true, 1436, 1436, 20*ms, false)
+                || !gate.driverFeed(true, 1436, 1196, 30*ms, false)
+                || !gate.driverFeed(true, 1436, 1240, 150*ms, false))
+            throw new AssertionError("Qualify once then feed through ball load");
+        check(1456, gate.driverCommand(1436, 1240, 150*ms));
+        if (!gate.driverFeed(true, 1436, 1196, 650*ms, false)
+                || !gate.driverFeed(true, 1600, 1376, 680*ms, true)
+                || gate.driverFeed(false, 1436, 1436, 700*ms, false)
+                || gate.driverFeed(true, 1436, 1240, 720*ms, false)
+                || !gate.driverFeed(true, 1436, 1436, 740*ms, false)
+                || gate.driverFeed(true, 1436, 0, 760*ms, false))
+            throw new AssertionError("Continuous driver burst, release, rearm and stalled encoder");
+        gate = new FlywheelReadiness();
+        for (int i=0; i<100; i++) gate.driverCommand(1468, 1440, i*20*ms);
+        check(1498, gate.driverCommand(1468, 1440, 2000*ms));
+        check(0, gate.driverCommand(0, 1440, 2020*ms));
+        check(1468, gate.driverCommand(1468, 1280, 2040*ms));
     }
 
     private static void checkFireMode() {
@@ -175,9 +277,48 @@ public class CheckShots {
             throw new AssertionError("TeleOp pair timing, recovery or cancel");
     }
 
+    private static FlowerAlign.Frame posts(int center) {
+        FlowerAlign.Frame f = new FlowerAlign.Frame();
+        f.add(1, center - 16, 100, 8, 90);
+        f.add(1, center + 16, 102, 9, 88);
+        return f;
+    }
+
+    private static void checkFlower() {
+        FlowerAlign a = new FlowerAlign();
+        long ms = 1_000_000L;
+        for (int center : new int[]{30, 160, 168, 280}) {
+            a.reset();
+            a.observe(posts(center), 0);
+            if (a.strafeRight(0) != 0) throw new AssertionError("Unconfirmed flower");
+            a.observe(posts(center), 80*ms);
+            double command = a.strafeRight(100*ms);
+            if (Math.abs(command) > 0.20 || (center < 152 ? command >= 0
+                    : center > 168 ? command <= 0 : command != 0))
+                throw new AssertionError("Flower direction");
+            if (a.strafeRight(281*ms) != 0) throw new AssertionError("Stale flower");
+        }
+        a.observe(posts(230), 400*ms);
+        a.observe(posts(230), 480*ms);
+        FlowerAlign.Frame one = new FlowerAlign.Frame();
+        one.add(1, 210, 100, 8, 80);
+        one.add(2, 240, 100, 8, 80);
+        a.observe(one, 560*ms);
+        if (a.strafeRight(560*ms) != 0) throw new AssertionError("Missing post");
+        a.observe(posts(230), 640*ms);
+        FlowerAlign.Frame many = posts(230);
+        many.add(1, 260, 100, 8, 80);
+        a.observe(many, 720*ms);
+        if (a.strafeRight(720*ms) != 0) throw new AssertionError("Ambiguous posts");
+        System.out.println("Flower centering, direction, limit, missing and stale targets passed");
+    }
+
     public static void main(String[] args) {
+        checkFlower();
         checkFireMode();
         checkPairBlocker();
+        checkCornerStop();
+        checkDriverGuards();
         checkTagTargets();
         checkAutoShots();
         check(0.274, TurretTravel.servoPosition(90));
@@ -268,7 +409,25 @@ public class CheckShots {
         check(30, ShotTable.cornerTestBoost(93.32));
         check(60, ShotTable.cornerTestBoost(96.64));
         check(60, ShotTable.cornerTestBoost(97));
-        check(0, ShotTable.cornerTestBoost(97.01));
+        check(60, ShotTable.cornerTestBoost(97.01));
+        double previous = 0;
+        for (int i = 1; i <= 1440; i++) {
+            double d = i / 10.0;
+            ShotTable.Solution shot = trial.teleOpShot(d, 0, 0, 0, false, 0);
+            double target = shot.tps + ShotTable.cornerTestBoost(shot.distance);
+            if (target < previous || shot.estimated != (d < 36 || d > 97))
+                throw new AssertionError("TeleOp extension at " + d);
+            if (d >= 36 && d <= 97) check(trial.trialShot(d,0,0,0,false,0).tps,shot.tps);
+            previous = target;
+        }
+        check(1410, trial.teleOpShot(24,0,0,0,false,0).tps);
+        check(1752, trial.teleOpShot(110,0,0,0,false,0).tps + ShotTable.cornerTestBoost(110));
+        if (trial.teleOpShot(96,0,-10,0,false,0) == null
+                || trial.teleOpShot(125,0,0,0,true,0) == null
+                || trial.teleOpShot(0,0,0,0,false,0) != null
+                || trial.teleOpShot(145,0,0,0,false,0) != null
+                || trial.teleOpShot(45,0,Double.NaN,0,false,0) != null)
+            throw new AssertionError("TeleOp intercept bounds");
         check(0, ShotTable.cornerTestBoost(Double.NaN));
         check(1640, trial.trialShot(90, 0, 0, 0, false, 0).tps);
         check(1640, trial.trialShot(96.6, 0, 0, 0, false, 0).tps);

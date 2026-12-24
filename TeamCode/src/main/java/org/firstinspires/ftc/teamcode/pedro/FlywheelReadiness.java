@@ -148,6 +148,32 @@ public final class FlywheelReadiness {
         return true;
     }
 
+    // Bounded slow correction for persistent under-speed. Never learn from
+    // spin-up, a ball strike, a changing shot or a missing encoder.
+    private double compensation;
+    private double stableTarget;
+    private long stableSince;
+    private long driverAt;
+
+    public double driverCommand(double target, double measured, long now) {
+        long elapsed = now - driverAt;
+        driverAt = now;
+        double error = target - measured;
+        if (target <= 0 || !Double.isFinite(error) || measured <= 0
+                || Math.abs(target - stableTarget) > 20 || elapsed > 200_000_000L) {
+            stableTarget = target;
+            stableSince = now;
+            compensation = 0;
+        } else if (feeding || Math.abs(error) > 70) {
+            stableSince = now;
+        } else if (now - stableSince >= 250_000_000L && Math.abs(error) > 10) {
+            compensation = Math.max(0, Math.min(30, compensation + error * Math.min(0.05, elapsed / 1e9)));
+        }
+        double boost = feeding && dipSince >= 0 && now - dipSince >= LOAD_BOOST_DELAY_NS
+                && now - dipSince < BURST_DIP_NS && error > MOVING_ENTRY_TPS ? LOAD_BOOST_TPS : 0;
+        return command(target + Math.max(compensation, boost), measured, now);
+    }
+
     public static boolean precision(double target) {
         return target > 1550;
     }

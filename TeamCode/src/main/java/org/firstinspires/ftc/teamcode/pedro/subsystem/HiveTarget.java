@@ -23,6 +23,8 @@ public final class HiveTarget {
         return audienceUp ? Row.AUDIENCE : tableUp ? Row.SCORING_TABLE : Row.UNKNOWN;
     }
 
+    // Coast on odometry only while the selected row is still valid.
+    private static final long ROW_LIFETIME_NS = 300_000_000L;
     private Row selected, pending;
     private boolean blue, confirmed;
     private double frame;
@@ -34,7 +36,7 @@ public final class HiveTarget {
     }
 
     public boolean update(boolean isBlue, boolean hint, Row row, double timestamp, long now) {
-        if (blue != isBlue || (selected != null && now - lastSeen > 300_000_000L)) reset();
+        if (blue != isBlue || (selected != null && now - lastSeen > ROW_LIFETIME_NS)) reset();
         blue = isBlue;
         confirmed = false;
         if (row == Row.UNKNOWN || row == Row.AMBIGUOUS || !Double.isFinite(timestamp) || timestamp <= 0) {
@@ -58,6 +60,7 @@ public final class HiveTarget {
     public boolean confirmed() { return confirmed; }
 
     public boolean permitsFeed(boolean alreadyOpen, boolean missing, long now) {
-        return confirmed || (alreadyOpen && missing && selected != null && now-lastSeen <= 150_000_000L);
+        return confirmed || (alreadyOpen && missing && selected != null && now >= lastSeen
+                && now - lastSeen <= ROW_LIFETIME_NS);
     }
 }

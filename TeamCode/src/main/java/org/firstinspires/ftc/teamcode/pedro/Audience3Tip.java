@@ -46,6 +46,7 @@ public abstract class Audience3Tip extends OpMode {
     private final intake roller = new intake();
     private final loader triangle = new loader();
     private final turret gun = new turret();
+    private final AimField aimField = new AimField();
     private final nectarSensors balls = new nectarSensors();
     private final HiveAutoShot shooter = new HiveAutoShot();
     private final PairBlocker cadence = new PairBlocker();
@@ -82,7 +83,9 @@ public abstract class Audience3Tip extends OpMode {
         // and zero motion lead until START. Only command the turret here.
         lastAudience = gun.selectAudience(drive.pose(), telemetry, !blue, alliance, System.nanoTime());
         Pose aim = preloadAim(lastAudience);
-        gun.aimAtPointFromPivot(Constants.turretPivot(home), aim, 0, 0, telemetry);
+        Pose pivot = Constants.turretPivot(home);
+        gun.aimAtPointFromPivot(pivot, aim, 0, 0, telemetry);
+        aimField.update(home, pivot, aim, gun.tagConfirmed());
         telemetry.addData("INIT pollen aim", "%s (%.1f, %.1f) / planned start",
                 alliance + (lastAudience ? " audience" : " table"), aim.x(), aim.y());
         telemetry.addData("Confirm start, loader stowed", home);
@@ -209,7 +212,10 @@ public abstract class Audience3Tip extends OpMode {
             return;
         }
         telemetry.addData("Auto", "%.2f path %d dwell %.2f loader %s", t, step, dwell, loaderState);
-        if (step == PARK) return;
+        if (step == PARK) {
+            aimField.update(p, null, null, false);
+            return;
+        }
         boolean shot = step == PRELOAD || step == TOP_LOAD || step == CENTER_RETURN || step == FINAL_RETURN;
         boolean returning = step == CENTER_RETURN || step == FINAL_RETURN;
         boolean rolling = returning && arrived < 0 && !holding
@@ -239,6 +245,7 @@ public abstract class Audience3Tip extends OpMode {
         Pose aim = new Pose(cell.x()+shift+(lead ? intercept.offsetX : 0),
                 cell.y()+(lead ? intercept.offsetY : 0));
         gun.aimAtPointFromPivot(pivot, aim, 0, lead ? v.omega : 0, telemetry);
+        aimField.update(p, pivot, aim, gun.tagConfirmed());
         boolean upright = gun.tagConfirmed();
         // Spin up for the next window while crossing unsupported ranges. Never feed
         // from that prediction. Only the real, current intercept can authorize feed.
@@ -246,11 +253,11 @@ public abstract class Audience3Tip extends OpMode {
                 : intercept.tps + ShotTable.trialZoneAdjustment(true, p.x(), p.y(), false);
         double measured = gun.getFlywheelVelocity();
         double tps = shooter.burstTarget(nominal, measured);
-        boolean reverse = roller.reverseForJam(true);
+        roller.sampleForwardCurrent(now);
         boolean tipped = gun.isHiveCellTipped(audience);
         boolean missing = !tipped && gun.hiveObservationMissing();
         boolean open = shooter.feed(window, upright && !tipped, missing,
-                reverse, intercept, tps, measured, now, Math.hypot(vx, vy));
+                false, intercept, tps, measured, now, Math.hypot(vx, vy));
         // Select by physical range, independent of the moving-shot intercept.
         double range = Math.hypot(cell.x() - pivot.x(), cell.y() - pivot.y());
         boolean corner = PairBlocker.inCorner(pivot.x(), pivot.y());
@@ -261,10 +268,10 @@ public abstract class Audience3Tip extends OpMode {
         gun.setFlywheelVelocity(shooter.command(tps, measured, now));
         if (now >= nextTrace || open != feeding) {
             nextTrace = now + 100_000_000L;
-            RobotLog.ii(alliance+"3", "%.3f step=%d pose=%s v=%.1f,%.1f yaw=%.1f aim=%.2f,%.2f turretCmd=%.1f wheel=%.0f/%.0f window=%b open=%b upright=%b missing=%b tipped=%b reverse=%b audience=%b tags=%s nominal=%.0f setpoint=%.0f",
+            RobotLog.ii(alliance+"3", "%.3f step=%d pose=%s v=%.1f,%.1f yaw=%.1f aim=%.2f,%.2f turretCmd=%.1f wheel=%.0f/%.0f window=%b open=%b upright=%b missing=%b tipped=%b audience=%b tags=%s nominal=%.0f setpoint=%.0f",
                     (now-epoch)*1e-9, step, p, v.vx, v.vy, Math.toDegrees(v.omega),
                     aim.x(), aim.y(), gun.commandedAngleDegrees(), measured, tps, window, open,
-                    upright, missing, tipped, reverse, audience, gun.tagState(), nominal, gun.flywheelSetpointTps());
+                    upright, missing, tipped, audience, gun.tagState(), nominal, gun.flywheelSetpointTps());
         }
         telemetry.addData("Hive", "%s / %s / shift %+.1f in", audience ? "Audience" : "Table",
                 intercept == null ? "Pre-spin only" : window ? "Shot window" : "Tracking", shift);
@@ -276,11 +283,11 @@ public abstract class Audience3Tip extends OpMode {
             feeding = open;
         }
         gun.moveBlocker(open ? "open" : "close");
-        stack.observe(!open && !reverse, roller.leftCurrentAmps()+roller.rightCurrentAmps(),
+        stack.observe(!open, roller.leftCurrentAmps()+roller.rightCurrentAmps(),
                 roller.currentSampleAgeMs(), now);
-        if (stack.stacked() && !open && !reverse) roller.holdStack();
-        else roller.runTeleOp(true, reverse);
-        telemetry.addData("Feed", "%s %.0f/%.0f jam reverse %s", open, measured, tps, reverse);
+        if (stack.stacked() && !open) roller.holdStack();
+        else roller.runTeleOp(true, false);
+        telemetry.addData("Feed", "%s %.0f/%.0f", open, measured, tps);
         if (now >= nextSample) {
             telemetry.addData("Presence only", balls.ballPresence());
             nextSample = now+150_000_000L;
@@ -309,6 +316,7 @@ public abstract class Audience3Tip extends OpMode {
             setLoader("stowed");
         }
         gun.stopTracking();
+        aimField.clear();
         RobotLog.ii(alliance + "3", "End %d %s at %.3f", step, reason, (System.nanoTime()-epoch)*1e-9);
         telemetry.addData("Stopped", reason);
     }

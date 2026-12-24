@@ -20,6 +20,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.TeleOpGuard;
 
 public class turret {
     private static final double RED_HIVE_LATERAL_OFFSET_IN = Constants.RED_HIVE_X_IN - Constants.BLUE_HIVE_X_IN;
@@ -215,7 +216,11 @@ public class turret {
         double forward = Constants.LIMELIGHT_FORWARD_MM / 25.4 + horizontal;
         double left = -Constants.LIMELIGHT_RIGHT_MM / 25.4 - right;
         Pose aimPoint = projectHiveAimPoint(robotPose, forward, left);
-        return new HiveAimObservation(aimPoint, audienceSide, lastHiveFrame);
+        double cameraHeading = robotPose.heading() + (Constants.LIMELIGHT_ROTATES_WITH_TURRET
+                ? Math.toRadians(commandedAngleDegrees()) : 0);
+        double fieldRight = TeleOpGuard.fieldRight(cameraHeading, audienceSide, separation,
+                b.x - a.x, b.y - a.y, b.z - a.z, pitch);
+        return new HiveAimObservation(aimPoint, audienceSide, lastHiveFrame, fieldRight);
     }
 
     private Pose projectHiveAimPoint(Pose robotPose, double forward, double left) {
@@ -234,7 +239,10 @@ public class turret {
         public final boolean audienceSide;
         public final double timestamp;
 
-        private HiveAimObservation(Pose point, boolean audienceSide, double timestamp) {
+        public final double fieldRight;
+
+        private HiveAimObservation(Pose point, boolean audienceSide, double timestamp, double fieldRight) {
+            this.fieldRight = fieldRight;
             this.point = point;
             this.audienceSide = audienceSide;
             this.timestamp = timestamp;
@@ -325,6 +333,15 @@ public class turret {
     }
 
     private void aimAtPoint(Pose pose, double goalX, double goalY, double trimDegrees, double yawRate, Telemetry telemetry) {
+        aimAtPoint(pose, goalX, goalY, trimDegrees, yawRate, telemetry, false);
+    }
+
+    public void aimTeleOp(Pose pivot, Pose target, double trim, double yawRate, boolean still, Telemetry telemetry) {
+        aimAtPoint(pivot, target.x(), target.y(), trim, still ? 0 : yawRate, telemetry, still);
+    }
+
+    private void aimAtPoint(Pose pose, double goalX, double goalY, double trimDegrees, double yawRate,
+                            Telemetry telemetry, boolean still) {
         telemetry.addData("Turret aim source", "Pinpoint");
         double fieldBearing = Math.atan2(goalY - pose.y(), goalX - pose.x());
         double heading = pose.heading();
@@ -347,7 +364,8 @@ public class turret {
                 : headingRate * AIM_LEAD_SEC;
         double relative = Math.toDegrees(AngleUnit.normalizeRadians(
                 fieldBearing - (heading + lead))) + trimDegrees;
-        relative = TurretTravel.nearest(relative, commandedAngleDegrees());
+        double previous = commandedAngleDegrees();
+        relative = TeleOpGuard.aim(TurretTravel.nearest(relative, previous), previous, still);
         // 0.5 points straight ahead. Increasing servo position turns right.
         double clipped = TurretTravel.servoPosition(relative);
         turretServo.setPosition(clipped);
@@ -402,6 +420,13 @@ public class turret {
             rampedTarget = Math.min(ticksPerSecond, rampedTarget + FLYWHEEL_RAMP_TPS2 * dt);
         }
         flywheel.setVelocity(rampedTarget);
+    }
+
+    public void setTeleOpVelocity(double requested, double measured) {
+        if (rampedTarget == 0 && requested > 0) {
+            rampedTarget = TeleOpGuard.restart(requested, measured);
+        }
+        setFlywheelVelocity(requested);
     }
 
     void stopFlywheel() {

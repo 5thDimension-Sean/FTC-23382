@@ -46,7 +46,7 @@ public final class ShotTable {
 
     // TeleOp test only. Keep the base table shared with autonomous unchanged.
     public static double cornerTestBoost(double effectiveInches) {
-        if (!Double.isFinite(effectiveInches) || effectiveInches > 97) return 0;
+        if (!Double.isFinite(effectiveInches)) return 0;
         return 60 * smoothStep((effectiveInches - 90) / (96.64 - 90));
     }
 
@@ -70,6 +70,13 @@ public final class ShotTable {
         return TRIAL_UNALIGNED.trialIntercept(dx, dy, vx, vy, 0);
     }
 
+    /** Extend only driver shots. Auto retains its tested intercept limits. */
+    public Solution teleOpShot(double dx, double dy, double vx, double vy,
+                               boolean aligned, double correction) {
+        ShotTable curve = aligned ? this : TRIAL_UNALIGNED;
+        return curve.solveIntercept(dx, dy, vx, vy, aligned ? correction : 0, true);
+    }
+
     // Use the 52-60 slope and a rounded 77.5-90 slope outside the original map.
     // Retain the corner boost separately so the total is continuous at 97 inches.
     public double extendedSpeed(double inches) {
@@ -81,6 +88,7 @@ public final class ShotTable {
     }
 
     private static double trialFlightTime(double range) {
+        if (range < 36) return HIVE_V1.interpolate(36, 2) * range / 36;
         if (range <= 90) return HIVE_V1.interpolate(range, 2);
         // Provisional extension of the final 86-90 in model slope for corner lead.
         double end = HIVE_V1.interpolate(90, 2);
@@ -92,14 +100,24 @@ public final class ShotTable {
      * Re-recorded TPS values still use the original modeled flight times.
      * Return null when no supported intercept exists. */
     public Solution trialIntercept(double dx, double dy, double vx, double vy, double correction) {
+        return solveIntercept(dx, dy, vx, vy, correction, false);
+    }
+
+    private Solution solveIntercept(double dx, double dy, double vx, double vy,
+                                    double correction, boolean fullField) {
         double length = Math.hypot(dx, dy);
-        if (!Double.isFinite(length) || length < 1 || !Double.isFinite(correction)
+        if (!Double.isFinite(length) || length < (fullField ? 1e-6 : 1) || !Double.isFinite(correction)
                 || !Double.isFinite(vx) || !Double.isFinite(vy)) return null;
         if (Math.hypot(vx, vy) < 1) vx = vy = 0;
         ShotTable bounds = this == TRIAL_UNALIGNED ? TRIAL_UNALIGNED : HIVE_V1;
         double lo = bounds.rows[0][0], hi = bounds.rows[bounds.size() - 1][0];
         double corrected = length + correction;
-        if (!bounds.covers(corrected)) return null;
+        if (fullField) {
+            // The farthest field corner is ~126 inches from an opening. Allow lead beyond it.
+            lo = 0;
+            hi = 144;
+        }
+        if (!Double.isFinite(corrected) || corrected <= 0 || corrected < lo || corrected > hi) return null;
         double scale = corrected / length;
         // Solve |D - V t(r)| = r. Avoid extrapolating beyond either table endpoint.
         for (int i = 0; i < 26; i++) {
@@ -112,9 +130,10 @@ public final class ShotTable {
         double r = vx == 0 && vy == 0 ? corrected : (lo + hi) * 0.5;
         double t = trialFlightTime(r);
         double x = dx * scale - vx * t, y = dy * scale - vy * t;
-        double speed = ticksPerSecond(r);
+        double speed = fullField ? extendedSpeed(r) : ticksPerSecond(r);
         if (Math.abs(Math.hypot(x, y) - r) > .001 || !Double.isFinite(speed)) return null;
-        return new Solution(x - dx, y - dy, r, Math.round(speed), t, true);
+        return new Solution(x - dx, y - dy, r, Math.round(speed), t,
+                !fullField || !covers(r) || !bounds.covers(r));
     }
 
     public static final ShotTable UNREFERENCED = new ShotTable(new double[0][]);

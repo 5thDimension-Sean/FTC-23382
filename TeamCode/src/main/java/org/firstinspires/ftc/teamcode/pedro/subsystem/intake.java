@@ -13,21 +13,13 @@ public class intake {
     private static final double MAX_MOTOR_POWER = 0.75;
     // Shared axle sustained 2320 ticks/s at full power. Reserve headroom for load.
     static final double TELEOP_TARGET_TPS = 2000.0;
-    private static final double COLLECT_TPS = 1800;
-    private static final double FEED_TPS = 1600;
-    private static final double STAGED_TPS = 1400;
     private static final double VELOCITY_F = 14.12;
     // Compression trial: correct light-load overspeed and loaded droop on both motors.
     private static final double VELOCITY_P = 4.0;
     private static final double FORWARD_RAMP_SEC = 0.50;
     private static final double STOP_RAMP_SEC = 0.25;
     private static final double REVERSE_RAMP_SEC = 0.25;
-    private static final double JAM_CURRENT_AMPS = 3.5;
-    private static final double JAM_MAX_TPS = TELEOP_TARGET_TPS * 0.25;
-    private static final long JAM_SAMPLE_NS = TimeUnit.MILLISECONDS.toNanos(50);
-    private static final long JAM_CONFIRM_NS = TimeUnit.MILLISECONDS.toNanos(300);
-    private static final long JAM_REVERSE_NS = TimeUnit.MILLISECONDS.toNanos(250);
-    private static final long JAM_REARM_NS = TimeUnit.MILLISECONDS.toNanos(400);
+    private static final long CURRENT_SAMPLE_NS = TimeUnit.MILLISECONDS.toNanos(50);
 
     private DcMotorEx intakeLeft;
     private DcMotorEx intakeRight;
@@ -40,20 +32,14 @@ public class intake {
     private double currentPower = 0.0;
     private double requestedForward = 1.0;
     private long lastUpdateTime = System.nanoTime();
-    private long nextJamSampleAt;
+    private long nextCurrentSampleAt;
     private long currentSampleAt;
-    private long overCurrentSince;
-    private long jamReverseUntil;
-    private boolean waitingForReverse;
     private double leftCurrentAmps = Double.NaN;
     private double rightCurrentAmps = Double.NaN;
 
     public void stop() {
-        currentSampleAt = 0;
+        currentSampleAt = nextCurrentSampleAt = 0;
         leftCurrentAmps = rightCurrentAmps = Double.NaN;
-        waitingForReverse = false;
-        jamReverseUntil = 0;
-        overCurrentSince = 0;
         currentPower = 0;
         requestedForward = 1.0;
         targetTps = 0;
@@ -122,75 +108,16 @@ public class intake {
         rightTps = intakeRight.getVelocity();
     }
 
-    /** Returns whether TeleOp should briefly reverse the feed path while forward intake is requested. */
-    public boolean reverseForJam(boolean intakeRequested) {
-        long now = System.nanoTime();
-        if (!intakeRequested) {
-            waitingForReverse = false;
-            jamReverseUntil = 0;
-            overCurrentSince = 0;
-            return false;
-        }
-        // Give the reverse pulse its full duration after ramping the forward command to zero.
-        if (waitingForReverse) {
-            if (currentPower > 0) return true;
-            waitingForReverse = false;
-            jamReverseUntil = now + JAM_REVERSE_NS;
-        }
-        if (jamReverseUntil != 0) {
-            if (now - jamReverseUntil < 0) {
-                return true;
-            }
-            jamReverseUntil = 0;
-            nextJamSampleAt = now + JAM_REARM_NS;
-        }
-        // Ignore the motor ramp and sample I2C current less often than the drive loop.
-        // Keep sampling even when the staged target is below 80% of full speed.
-        if (currentPower < (teleOpPidf ? Math.min(0.8, requestedForward) : 0.8 * MAX_MOTOR_POWER)) {
-            overCurrentSince = 0;
-            return false;
-        }
-        if (now - nextJamSampleAt < 0) {
-            return false;
-        }
-
-        nextJamSampleAt = now + JAM_SAMPLE_NS;
+    /** Read load for stack detection and telemetry only. Never change motor direction. */
+    public void sampleForwardCurrent(long now) {
+        if (currentPower < Math.min(0.8, requestedForward) || now < nextCurrentSampleAt) return;
+        nextCurrentSampleAt = now + CURRENT_SAMPLE_NS;
         leftCurrentAmps = intakeLeft.getCurrent(CurrentUnit.AMPS);
         rightCurrentAmps = intakeRight.getCurrent(CurrentUnit.AMPS);
         currentSampleAt = System.nanoTime();
-        if (!(leftCurrentAmps >= JAM_CURRENT_AMPS || rightCurrentAmps >= JAM_CURRENT_AMPS)) {
-            overCurrentSince = 0;
-            return false;
-        }
-        // Pollen can load the shared axle heavily while it is still moving.
-        // Confirm a near-stall on both encoders throughout the high-current window.
-        if (teleOpPidf) {
-            sampleVelocityNow(now);
-            if (!(Math.abs(leftTps) < JAM_MAX_TPS && Math.abs(rightTps) < JAM_MAX_TPS)) {
-                overCurrentSince = 0;
-                return false;
-            }
-        }
-        if (overCurrentSince == 0) {
-            overCurrentSince = now;
-        } else if (now - overCurrentSince >= JAM_CONFIRM_NS) {
-            waitingForReverse = true;
-            overCurrentSince = 0;
-            return true;
-        }
-        return false;
     }
 
     /** Age of the paired forward-current readings, or -1 before the first sample. */
-    /** Read load for stack detection and telemetry only. Never change motor direction. */
-    public void sampleForwardCurrent(long now) {
-        if (currentPower < Math.min(0.8, requestedForward) || now < nextJamSampleAt) return;
-        nextJamSampleAt = now + JAM_SAMPLE_NS;
-        leftCurrentAmps = intakeLeft.getCurrent(CurrentUnit.AMPS);
-        rightCurrentAmps = intakeRight.getCurrent(CurrentUnit.AMPS);
-        currentSampleAt = System.nanoTime();
-    }
-
     public long currentSampleAgeMs() {
         return currentSampleAt == 0 ? -1 : TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - currentSampleAt);
     }
@@ -218,10 +145,13 @@ public class intake {
         rampTo(reversing ? -MAX_MOTOR_POWER : forward ? 1.0 : 0);
     }
 
+    public int competitionFeedTps(boolean reducedFeed) {
+        return reducedFeed ? 1300 : 1400;
+    }
+
     // Competition TeleOp only. Both motors drive the same intake/transfer axle.
-    public void runCompetitionFeed(boolean forward, boolean reversing, boolean staged, boolean shooting) {
-        double tps = staged ? STAGED_TPS : shooting ? FEED_TPS : COLLECT_TPS;
-        rampTo(reversing ? -MAX_MOTOR_POWER : forward ? tps / TELEOP_TARGET_TPS : 0);
+    public void runCompetitionFeed(boolean forward, boolean reversing, boolean reducedFeed) {
+        rampTo(reversing ? -MAX_MOTOR_POWER : forward ? competitionFeedTps(reducedFeed) / TELEOP_TARGET_TPS : 0);
     }
 
     public void holdStack() {
@@ -257,7 +187,7 @@ public class intake {
         } else {
             currentPower += Math.copySign(maxChange, difference);
         }
-        // Keep reverse and jam clearing power-controlled, including their ramp back to zero.
+        // Keep manual reverse power-controlled, including their ramp back to zero.
         boolean useVelocity = teleOpPidf && currentPower >= 0;
         if (useVelocity != velocityMode) setVelocityMode(useVelocity);
         targetTps = useVelocity ? currentPower * TELEOP_TARGET_TPS : 0;
