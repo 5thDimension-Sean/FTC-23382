@@ -67,9 +67,9 @@ public final class Red3TipNectar extends OpMode {
         Pose pickup = garden.endPose();
         Pose retreat = new Pose(pickup.x() + 4, pickup.y(), Math.PI);
         backUp = Paths.line(pickup, retreat).constant(Math.PI)
-                .with(Constants.foresightConfig.maxPathSpeed.at(.45));
+                .with(Constants.foresightConfig.maxPathSpeed.at(.50));
         reenter = Paths.line(retreat, pickup).constant(Math.PI)
-                .with(Constants.foresightConfig.maxPathSpeed.at(.45));
+                .with(Constants.foresightConfig.maxPathSpeed.at(.50));
         retryEnabled = GardenTestSequence.DEFAULT_RETRY_ENABLED;
     }
 
@@ -85,7 +85,7 @@ public final class Red3TipNectar extends OpMode {
         preloadTrimTps = Math.max(-100, Math.min(0, preloadTrimTps + 20 * step));
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
         telemetry.addData("Preload G1 D-pad up/down", "%.0f TPS (%+d trim)", target, preloadTrimTps);
-        telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry on light load" : "Log only");
+        telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 50% on light load" : "Log only");
         drive.localizer.update();
         aim(HOME);
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
