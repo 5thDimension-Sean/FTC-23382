@@ -1,0 +1,15 @@
+clip,nominal_tps,release_frame_est,last_fit_frame,fit_speed_m_s,fit_angle_deg,fit_travel_in_400ms,fit_rise_in_400ms,old_front_speed_m_s,old_rear_speed_m_s,fit_scale_px_in,observation
+8488,1470,216,300,5.066,73.242,23.004,45.51,4.87,5.198,12.411,Leaves frame near rim
+8489,1470,267,336,5.001,70.602,26.155,43.392,4.87,5.198,13.405,Clipped at apex and left edge
+8490,1470,260,349,5.1,69.655,27.925,44.42,4.87,5.198,12.796,Rebounds away
+8491,1470,215,295,5.29,67.736,31.565,46.213,4.87,5.198,12.675,Ball visible inside after deflection
+8492,1470,290,393,5.278,73.039,24.247,48.616,4.87,5.198,12.664,Rebounds away
+8493,1500,183,273,5.196,72.949,23.996,47.349,4.969,5.305,12.503,Direction changes near rim
+8494,1500,227,304,5.554,66.027,35.536,49.03,4.969,5.305,11.754,Appears inside
+8495,1500,181,273,5.48,69.467,30.27,49.933,4.969,5.305,11.675,Rim deflection
+8496,1500,224,337,5.481,74.574,22.959,52.319,4.969,5.305,11.513,Appears inside
+8497,1500,230,344,5.496,74.016,23.832,52.311,4.969,5.305,11.552,Appears inside
+8498,1620,256,330,5.664,67.82,33.673,51.708,5.367,5.729,12.549,Above rim at left edge; landing off camera
+8500,1620,354,440,5.674,68.91,32.151,52.475,5.367,5.729,12.014,Above rim at left edge; landing off camera
+8501,1620,353,441,5.937,70.688,30.92,57.347,5.367,5.729,12.169,Above rim at left edge; landing off camera
+8502,1620,340,410,5.743,68.651,32.922,53.341,5.367,5.729,12.109,Above rim at left edge; landing off camera

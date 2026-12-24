@@ -1,0 +1,40 @@
+# Hive flight lab
+
+Open [Hive-Lab.html](../Hive-Lab.html) in a WebGL 2 browser. The single file works offline. Its range is the horizontal distance between the ball at release and the center of the higher opening. The long-range view extends the straight lane beyond the wall to isolate ballistics. It does not model every field pose.
+
+## Target selection in 23382 Teleop
+
+Select Red with G1 B or Blue with G1 X during INIT, or use the alliance from auto. The Limelight starts reading during INIT. Turret tracking starts at START. Two distinct matching upright frames select the opening. Red score table uses IDs 30–33, Red audience 34–37, Blue audience 38–41 and Blue score table 42–45. A known pose uses the measured opening coordinates. Standalone requires a stationary sighting of at least two tags on the row to establish a local reference.
+
+G1 A cycles the search hint through Auto → Audience → Score table → Auto within your alliance. A confirmed tag row takes priority. A hint or opening change disarms automatic feed. Check **AprilTag aim** and rearm with G1 RB. Automatic feed requires positive tag confirmation even with a saved position or tape reference. Only an existing burst can bridge up to 150 ms without a reading. Pausing vision, a contradictory row or a tipped target ends automatic feed immediately.
+
+For a standalone tape measurement without visible tags, select the search hint and point the chassis straight at it with the release point exactly 48 inches away. After START, use G1 D-pad up to center the turret, allow it to settle, enter calibration with G2 Y, and click G2 right stick. Check for **48 in tape target set**. Exit with G2 Y, then G2 D-pad right to resume tracking. Repeat for each opening without a tag reference. This procedure assumes the driver's physical alignment and lasts for this run only.
+
+The competition driver mode and Audience 3TIP use P 40, I 0.1, D 0 and F 13.2. G1 RT toggles the intake and wheel. G1 RB toggles automatic rapid fire while the intake is running. First entry requires ±45 TPS above 5 in/s of pivot speed, or ±20 TPS when stationary with an 80 ms dwell above 1550 TPS. After opening, a deficit of 80 TPS starts a 450 ms timer that resets within 45 TPS. The blocker closes on timeout, a deficit over 220 TPS, overspeed above 40 TPS (60 moving), invalid measurements, lost authorization or an unmet target increase of at least 80 TPS. The controller applies no post-feed boost. Check shot spacing and accuracy under load.
+
+With **Range curve + lead (unaligned)**, the outside-column curve uses 36/1440, 52/1440, 60/1460, 70/1500, 77.5/1590, 90/1640 and 97/1640 in inches/TPS. The two middle columns (robot X 48–96 at every Y) subtract 20 TPS and aim at the center. The next six inches on either side smoothly restore the outside speed and shift the aim up to six inches across the selected opening. Flight time above 90 inches is an extrapolation. The 3TIP routines use this curve without driver trim or stored alignment.
+
+In standalone mode, stop with feed off. Point the intake straight down the Panels map (toward the audience wall) and click G1 left stick, or point it right (toward the blue alliance wall) and click G1 right stick. These are fixed field directions, independent of the turret. Acquire the selected tag row and check the reported zone coordinates. Before orientation is set, G1 X holds center speeds, releasing it uses outside speeds, and the lateral shift stays zero. A valid field pose from auto bypasses the standalone procedure.
+
+## Optional aligned-model test
+
+1. Select **23382 Teleop** in Competition. It keeps the Hive Flight Trial preferences. The old driver mode is **Legacy field map** under Tuners. Skip this alignment procedure to keep the unaligned competition curve.
+2. Start with a stationary robot, a confirmed Hive tag or field pose, and the turret facing straight ahead. Measure 48 inches horizontally from release to the vertical projection of the center of the high opening. In the CAD this center is about 3 inches behind the lower lip, toward the field center.
+3. After START, press G2 Y to enter calibration. Click the G2 right stick to set the 48-inch reference. Confirm the saved reference, then press G2 Y again to return to tracking. G2 Y during INIT recalibrates the IMU. Align separately if switching between tag and field references.
+4. Check for **Model + full velocity lead** and 1,524 selected TPS at 48 inches with zero trim and the default table. G1 RT toggles intake and wheel. Check actual speed before using G1 RB to toggle feeding. With a target but no saved alignment, **Range curve + lead (unaligned)** uses 1,420 TPS in the center and up to 1,440 TPS outside at 48 inches while stationary. No target or no valid intercept holds automatic feed. A brief missing intercept during tracking preserves the last wheel target for up to 400 ms, then tapers to the fallback over 500 ms. Changing openings, stopping intake or pausing tracking cancels the hold. Manual blocker and jam reversal are separate overrides.
+5. Compare stationary shots at 48, 52 and 60 inches. For each distance, record actual TPS and clean entries, deflections and misses. G2 Y enters calibration, G2 D-pad adjusts by 20 TPS, G2 A saves a point when ready, G2 RB undoes the last save. Saved points affect aligned TeleOp only. A new point replaces samples within two inches. Flight times remain modeled.
+6. After stationary validation, strafe slowly in both directions. At 48 inches and 20 in/s lateral speed the model expects 1,538 TPS and about 15.9 degrees of opposite lead. Compare the same velocity in each direction. TeleOp uses the pivot velocity at command time, zero release delay and no acceleration. It cannot correct for feeder delay or a turret that cannot follow the target.
+
+## Model
+
+The STEP high opening is centered near (-12.74, 58.6, 15.18) inches in CAD coordinates. Earlier low-Hive estimates of 44.8 and 50.5 inches were not the two edges of this opening. The collision test uses a 1.4-inch sphere against selected triangulated Hive parts every 0.5 ms and ends on contact, full entry or a miss. Only the selected Hive participates. A clear entry does not guarantee retention.
+
+For horizontal distance d in inches, flight time is sqrt(2 (d tan(angle) - rise) / 386.09). Required launch speed is d / (time cos(angle)). The nominal angle is 70.5 degrees and the rise is 48.1 inches. The speed conversion is 0.00356134 m/s per tick/s fitted through the origin to the 14 previously tracked shots. Their fitted velocities depend on camera projection and assumed gravity. Measurements are nominal TPS, not synchronized encoder readings. The replay scales each fitted velocity by requested TPS divided by its recorded setpoint and keeps its angle deviation. This is not a probability estimate. No drag or spin term is fitted separately.
+
+The aligned Java model and browser solve the intercept by finding the distance whose interpolated flight time t satisfies r = |D - V t|. The aligned model uses the corrected radial distance along the measured bearing. It keeps the shot speed and heading tied to that same intercept. The 36–90 inch table is a hypothesis. Only 1,470–1,620 TPS has video calibration. The nominal geometry and release height should be checked on the real machine.
+
+## Rebuild from the project root
+
+Run `npm ci --prefix shot-sim` and `npm --prefix shot-sim run build`. The build requires Shooter-14.csv and the included parts.json and cad.gz. It verifies the Java table, writes Hive-v1.csv and bundles the HTML. Run `tools\CheckShots.cmd` and `.\gradlew.bat :TeamCode:assembleDebug --offline` for the robot checks.
+
+Optional CAD extraction uses Python with NumPy and cadquery-ocp-novtk 7.9.3.1.1. Run `python shot-sim/field.py`, `python shot-sim/robot.py`, then `python shot-sim/pack.py` from the root. The first two accept an optional file argument and otherwise use the original ZIP and GLB in Downloads. Shell and mesh IDs are specific to those exports. Rendering uses simplified CAD meshes, selected field structures and a synthetic floor grid. Recheck part IDs and coordinates before changing CAD revisions.
