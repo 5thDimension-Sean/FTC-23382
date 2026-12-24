@@ -48,6 +48,7 @@ public abstract class Audience3Tip extends OpMode {
     private final turret gun = new turret();
     private final nectarSensors balls = new nectarSensors();
     private final HiveAutoShot shooter = new HiveAutoShot();
+    private final PairBlocker cadence = new PairBlocker();
     private final PollenSequence stack = new PollenSequence();
     private Follower drive;
     private GoBildaPinpointDriver pinpoint;
@@ -250,6 +251,13 @@ public abstract class Audience3Tip extends OpMode {
         boolean missing = !tipped && gun.hiveObservationMissing();
         boolean open = shooter.feed(window, upright && !tipped, missing,
                 reverse, intercept, tps, measured, now, Math.hypot(vx, vy));
+        // Select by physical range, independent of the moving-shot intercept.
+        double range = Math.hypot(cell.x() - pivot.x(), cell.y() - pivot.y());
+        boolean corner = PairBlocker.inCorner(pivot.x(), pivot.y());
+        boolean paired = cadence.select(range, corner, feeding, now);
+        if (paired) open = cadence.update(open, tps, measured, now);
+        telemetry.addData("Auto fire", "%s / %.1f in", paired
+                ? (corner ? "Paired (corner)" : "Paired") : "Rapid", range);
         gun.setFlywheelVelocity(shooter.command(tps, measured, now));
         if (now >= nextTrace || open != feeding) {
             nextTrace = now + 100_000_000L;

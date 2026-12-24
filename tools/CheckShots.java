@@ -106,6 +106,10 @@ public class CheckShots {
     }
 
     private static void checkFireMode() {
+        PairBlocker rapid = new PairBlocker(PairBlocker.Mode.RAPID);
+        PairBlocker pairs = new PairBlocker(PairBlocker.Mode.PAIRED);
+        if (rapid.select(96, true, false, 0) || !pairs.select(32, false, false, 0))
+            throw new AssertionError("Explicit autonomous shot overrides field zones");
         for (double x : new double[]{0, 24, 120, 144}) {
             for (double y : new double[]{0, 24, 120, 144}) {
                 PairBlocker corner = new PairBlocker();
