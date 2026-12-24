@@ -231,15 +231,16 @@ public class CheckGardenTest {
             GardenTestSequence flower = new GardenTestSequence(0, false, 1400);
             int t = 0;
             for (; t < 8000 && flower.stage() != FAR_CLEAR; t += 10) {
+                flower.crossingPosition(73.65, 7, 122);
                 tick(flower, t, 1440, true);
-                require(!flower.loaderDown());
+                if (flower.stage() == FAR_SHOT) require(flower.loaderDown());
             }
             require(flower.stage() == FAR_CLEAR);
             tick(flower, t+240, 0, scenario != 0);
             if (scenario != 0) {
-                require(flower.stage() == FLOWER_IN && !flower.loaderDown() && !flower.open());
+                require(flower.stage() == FLOWER_IN && flower.loaderDown() && !flower.open());
                 tick(flower, t+540, 0, false);
-                require(!flower.loaderDown());
+                require(flower.loaderDown());
                 if (scenario == 1) tick(flower, t+2240, 0, false);
                 if (scenario == 2) flower.update((t+800)*1000000L, true, true, 0, 0, true, false);
                 if (scenario == 3) {
@@ -249,9 +250,9 @@ public class CheckGardenTest {
                     tick(flower, t+1200, 0, false);
                 }
             }
-            require(flower.stage() == STOPPED && flower.loaderDown() == (scenario == 3) && !flower.open());
+            require(flower.stage() == STOPPED && flower.loaderDown() && !flower.open());
         }
-        System.out.println("Flower deployment timing, approach drift, timeout, miss and pickup drift passed");
+        System.out.println("Mid-cross deployment, approach drift, timeout, miss and pickup drift passed");
         for (int step : new int[]{1, 20, 37}) {
             GardenTestSequence s = new GardenTestSequence(0, GardenTestSequence.DEFAULT_RETRY_ENABLED, 1400);
             s.update(0, false, false, 1570, 0, false, false);
@@ -269,8 +270,17 @@ public class CheckGardenTest {
             tick(s, t, 0, true);
             tick(s, t+549, 0, false);
             require(s.stage() == COLLECT);
+            s.crossingPosition(73.65, 7, 122);
+            require(!s.loaderDown());
             tick(s, t+550, 0, false);
             require(s.stage() == CROSS && s.intakeRunning());
+            s.crossingPosition(Double.NaN, 7, 122);
+            s.crossingPosition(63.27, 7, 122);
+            require(!s.loaderDown());
+            s.crossingPosition(64.5, 7, 122);
+            require(s.loaderDown());
+            s.crossingPosition(64.4, 7, 122);
+            require(s.loaderDown());
             tick(s, t+2500, 0, false);
             require(s.stage() == CROSS && s.intakeRunning());
             tick(s, t+4000, 0, true);
@@ -282,6 +292,7 @@ public class CheckGardenTest {
                 boolean previous = s.open();
                 double wheel = dt < 800 ? 1500 : dt < 1400 ? 1360 : 1440;
                 s.update((t+5000+dt)*1000000L, true, true, 1445, wheel, false, s.stage() != FLOWER_IN);
+                require(s.loaderDown());
                 if (previous && !s.open()) lastClose = dt;
                 if (!previous && s.open()) {
                     farOpens++;
@@ -289,13 +300,7 @@ public class CheckGardenTest {
                 }
             }
             require(farOpens == 4 && s.pulses() == 4);
-            require(s.stage() == FLOWER_IN && !s.loaderDown() && !s.open());
-            s.approachFlower(4.51, 0, 0);
-            s.approachFlower(4.50, 1.26, 0);
-            s.approachFlower(4.50, 0, 4.1);
-            require(!s.loaderDown());
-            s.approachFlower(4.50, 0.5, 0.4);
-            require(s.loaderDown() && s.stage() == FLOWER_IN && s.intakeRunning());
+            require(s.stage() == FLOWER_IN && s.loaderDown() && !s.open() && s.intakeRunning());
             long end = (t+9000)*1000000L;
             require(!s.settledFlower(end-200000000L, .28, 3, 0));
             require(!s.settledFlower(end-180000000L, .28, 0, 5));

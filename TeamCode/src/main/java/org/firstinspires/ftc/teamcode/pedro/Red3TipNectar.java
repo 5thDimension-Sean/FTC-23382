@@ -101,7 +101,7 @@ public final class Red3TipNectar extends OpMode {
         telemetry.addData("Loader test: hold G1 X down, release to stow", "command %.4f / port %d",
                 matchLoader.position(), matchLoader.port());
         telemetry.addData("Pose", drive.pose());
-        telemetry.addLine("2+2 > garden 40% to 22% > 2+2 > flower retry > 2+2");
+        telemetry.addLine("2+2 > garden 40% to 22% > loader down mid-cross > 2+2 > flower retry > 2+2");
     }
 
     @Override public void start() {
@@ -166,7 +166,7 @@ public final class Red3TipNectar extends OpMode {
         target = test.stage() == Stage.FAR_SHOT
                 ? GardenTestSequence.gardenShotTps(range, pose.x(), pose.y())
                 : GardenTestSequence.farTps(range, pose.x(), pose.y());
-        boolean aligned = near(pose, test.loaderDown() ? flower.endPose() : cross.endPose()) && still && upright && (!acquiring || tableAim.settled(now)) && Math.abs(error) <= 1;
+        boolean aligned = near(pose, test.stage() == Stage.FLOWER_SHOT ? flower.endPose() : cross.endPose()) && still && upright && (!acquiring || tableAim.settled(now)) && Math.abs(error) <= 1;
         telemetry.addData("Table shot", "%.2f in / %+.1f deg / %.0f TPS", range, angle, target);
         telemetry.addData("Red tag error / trim", "%.1f / %+.1f deg", tableAim.residual(), tableAim.trim());
         telemetry.addData("Table aim", "upright=%b still=%b command error=%.1f", upright, still, error);
@@ -227,10 +227,8 @@ public final class Red3TipNectar extends OpMode {
         }
         boolean wasOpen = test.open();
         boolean wasDown = test.loaderDown();
-        if (before == Stage.FLOWER_IN && ready && drive.isBusy()) {
-            Pose end = flower.endPose();
-            test.approachFlower(end.y() - pose.y(), end.x() - pose.x(),
-                    Math.toDegrees(Math.IEEEremainder(end.heading() - pose.heading(), 2*Math.PI)));
+        if (before == Stage.CROSS && ready && drive.isBusy()) {
+            test.crossingPosition(pose.y(), garden.endPose().y(), cross.endPose().y());
         }
         Path goalPath = path;
         if (before == Stage.FAR_SHOT || before == Stage.FAR_CLEAR) goalPath = cross;
@@ -259,9 +257,9 @@ public final class Red3TipNectar extends OpMode {
         }
         if (!wasDown && test.loaderDown()) {
             matchLoader.down();
-            RobotLog.ii("Red3Test", "loader down command=%.4f port=%d pwm=%b pose=%s remaining=%.2f",
+            RobotLog.ii("Red3Test", "loader down during CROSS command=%.4f port=%d pwm=%b pose=%s toShot=%.2f",
                     matchLoader.position(), matchLoader.port(), matchLoader.pwmEnabled(), pose,
-                    Math.hypot(pose.x()-flower.endPose().x(), pose.y()-flower.endPose().y()));
+                    Math.hypot(pose.x()-cross.endPose().x(), pose.y()-cross.endPose().y()));
         }
         if (stage != before) {
             if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {
@@ -319,7 +317,8 @@ public final class Red3TipNectar extends OpMode {
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         telemetry.addData("Pose", pose);
         if (flowerShot) telemetry.addData("Flower pulses", "%d/4", test.pulses());
-        else if (test.loaderDown()) telemetry.addData("Flower feed", "Collecting, blocker closed");
+        else if (stage == Stage.CROSS) telemetry.addData("Loader command", test.loaderDown() ? "Down" : "Drive");
+        else if (test.loaderDown() && !far) telemetry.addData("Flower feed", "Collecting, blocker closed");
         else if (far) telemetry.addData("Garden pulses", "%d/4 (2+2)", test.pulses());
         else telemetry.addData("Preload pulses", "%d/4", test.pulses());
         telemetry.addData("Flywheel actual / target TPS", "%.0f / %.0f", speed, wheelCommand);

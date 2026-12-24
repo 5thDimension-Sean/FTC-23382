@@ -109,10 +109,10 @@ public final class GardenTestSequence {
         return stage != Stage.WAIT_PINPOINT && stage != Stage.STOPPED && !recoveringPose();
     }
 
-    // Deploy while approaching, independently of the tighter final pose tolerance.
-    public void approachFlower(double remaining, double lateralError, double headingErrorDeg) {
-        if (stage == Stage.FLOWER_IN && remaining >= 0 && remaining <= 4.5
-                && Math.abs(lateralError) <= 1.25 && Math.abs(headingErrorDeg) <= 4) deployed = true;
+    // The crossing travels monotonically toward +Y. Latch once, even if odometry jitters.
+    public void crossingPosition(double y, double gardenY, double shotY) {
+        if (stage == Stage.CROSS && Double.isFinite(y) && shotY > gardenY
+                && y >= (gardenY + shotY) / 2 && y < shotY) deployed = true;
     }
 
     public Stage stage() { return stage; }
@@ -141,8 +141,6 @@ public final class GardenTestSequence {
     }
 
     private void enter(Stage next, long now) {
-        // Stay deployed until a future departure path clears the flower.
-        if (next == Stage.FLOWER_COLLECT) deployed = true;
         if (next == Stage.FLOWER_COLLECT || next == Stage.FLOWER_FINISH) {
             emptySince = lastFlower = -1;
             emptySamples = 0;
@@ -258,9 +256,6 @@ public final class GardenTestSequence {
                 else if (elapsed >= .25) enter(Stage.FLOWER_IN, now);
                 break;
             case FLOWER_IN:
-                // atGoal is the same 1.25 inch / 4 degree window used at path completion.
-                if (atGoal) deployed = true;
-                // Fall through to the shared path checks.
             case FLOWER_BACK:
             case FLOWER_RETURN:
                 if (pathDone && atGoal) {
