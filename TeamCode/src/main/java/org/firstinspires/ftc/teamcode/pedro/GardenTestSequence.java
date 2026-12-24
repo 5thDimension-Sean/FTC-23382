@@ -47,9 +47,25 @@ public final class GardenTestSequence {
     }
 
     public boolean lightLoad(long now) {
-        return lightSamples >= 5 && now - lastSample <= 150_000_000L
-                && lastSample - lightSince >= 350_000_000L;
+        return lightSamples >= 4 && now - lastSample <= 150_000_000L
+                && lastSample - lightSince >= 200_000_000L;
     }
+    public double feedFloor() {
+        if (stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT) return minimumTps + 20;
+        if (stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR) return minimumTps + 40;
+        return minimumTps;
+    }
+
+    public boolean intakeRunning() {
+        return stage != Stage.WAIT_PINPOINT && stage != Stage.STOPPED && !recoveringPose();
+    }
+
+    // Deploy while approaching, independently of the tighter final pose tolerance.
+    public void approachFlower(double remaining, double lateralError, double headingErrorDeg) {
+        if (stage == Stage.FLOWER_IN && remaining >= 0 && remaining <= 2.25
+                && Math.abs(lateralError) <= 1.25 && Math.abs(headingErrorDeg) <= 4) deployed = true;
+    }
+
     public Stage stage() { return stage; }
     private boolean deployed;
     public boolean loaderDown() { return deployed; }
@@ -99,9 +115,14 @@ public final class GardenTestSequence {
             }
             if (lostAt < 0) lostAt = now;
         }
+        // A dropped aim check between pulses should pause the closed gate, not end auto.
+        if (table && localized && !open && pulses > 0 && !shotAligned && lostAt < 0) {
+            lostAt = now;
+            readySince = -1;
+        }
         if (recoveringPose()) {
-            if (now - lostAt >= 1_500_000_000L || elapsed >= 8) {
-                stop("localization recovery timeout");
+            if (now - lostAt >= 2_500_000_000L || elapsed >= 8) {
+                stop("pose or table aim recovery timeout");
                 return;
             }
             status = "reacquiring Pinpoint and table aim";
@@ -146,15 +167,15 @@ public final class GardenTestSequence {
                     status = "table aim settling";
                     return;
                 }
-                // Hold the closed gate for slow preloads, including shots 2 and 4.
-                // Always let an in-progress pulse close on time, even during a speed dip.
-                if (!open && (stage == Stage.PRELOAD || pulses == 0) && measured < minimumTps) {
+                // Check every preload and garden ball, but never extend an open pulse.
+                double floor = feedFloor();
+                if (!open && (stage != Stage.FLOWER_SHOT || pulses == 0) && measured < floor) {
                     status = pulses == 0 ? "below feed speed" : "recovery below feed speed";
                     return;
                 }
-                boolean next = gate.update(true, target, measured, now, minimumTps);
+                boolean next = gate.update(true, target, measured, now, floor);
                 status = gate.phase();
-                if (pulses == 2 && !next && measured < minimumTps) status = "recovery below feed speed";
+                if (pulses == 2 && !next && measured < floor) status = "recovery below feed speed";
                 if (open && !next && ++pulses == 4) {
                     enter(stage == Stage.FLOWER_SHOT ? Stage.FLOWER_CLEAR
                             : stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.CLEAR_SHOT, now);
@@ -207,12 +228,10 @@ public final class GardenTestSequence {
                 } else if (elapsed >= (stage == Stage.GARDEN ? 5 : 10)) stop("path timeout");
                 break;
             case COLLECT:
-                if (elapsed >= .75) {
-                    if (retryEnabled && !retried && lightLoad(now)) {
-                        retried = true;
-                        enter(Stage.BACK_UP, now);
-                    } else enter(Stage.CROSS, now);
-                }
+                if (retryEnabled && !retried && elapsed >= .25 && lightLoad(now)) {
+                    retried = true;
+                    enter(Stage.BACK_UP, now);
+                } else if (elapsed >= (retried ? .30 : .55)) enter(Stage.CROSS, now);
                 break;
         }
     }
