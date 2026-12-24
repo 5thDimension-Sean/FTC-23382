@@ -18,6 +18,30 @@ public final class GardenTestSequence {
 
     private final boolean retryEnabled;
     private boolean retried;
+    private long rapidLast, rapidOpenNs;
+    private int emptySamples;
+    private long emptySince = -1, lastFlower = -1;
+    private boolean firstPassEmpty;
+
+    // Keep breakaway power, easing down before the rollers contact the garden.
+    public static double gardenSpeed(double remaining) {
+        if (!Double.isFinite(remaining)) return .30;
+        double u = Math.max(0, Math.min(1, (remaining - 5) / 12));
+        return .30 + .35 * u * u * (3 - 2 * u);
+    }
+
+    public double ceiling(double target) {
+        return stage == Stage.PRELOAD ? minimumTps + 40 : target + 30;
+    }
+
+    public double rapidSeconds() { return rapidOpenNs * 1e-9; }
+
+    // A sustained unloaded signature on both passes is evidence of an empty pickup.
+    // Unknown or stale readings are not evidence of an empty flower.
+    public boolean likelyEmpty(long now) {
+        return emptySamples >= 8 && now - lastFlower <= 150_000_000L
+                && lastFlower - emptySince >= 600_000_000L;
+    }
     private long lightSince = -1, lastSample = -1;
     private int lightSamples;
 
@@ -32,6 +56,21 @@ public final class GardenTestSequence {
     // Provisional light-load test, not a ball counter. Require both rollers spinning
     // and multiple distinct readings below the historic 4 A stack threshold.
     public void observe(long now, double left, double right, double leftTps, double rightTps) {
+        if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {
+            if (now <= lastFlower) return;
+            boolean unloaded = left > 0 && right > 0 && left + right < 2.0
+                    && Double.isFinite(leftTps + rightTps) && leftTps >= 1850 && rightTps >= 1850;
+            if (!unloaded || now - lastFlower > 160_000_000L) {
+                emptySince = -1;
+                emptySamples = 0;
+            }
+            lastFlower = now;
+            if (unloaded) {
+                if (emptySince < 0) emptySince = now;
+                emptySamples++;
+            }
+            return;
+        }
         if (stage != Stage.COLLECT || now <= lastSample) return;
         boolean light = left > 0 && right > 0 && left + right < 3.5
                 && Double.isFinite(leftTps + rightTps) && leftTps > 500 && rightTps > 500;
@@ -51,7 +90,6 @@ public final class GardenTestSequence {
                 && lastSample - lightSince >= 200_000_000L;
     }
     public double feedFloor() {
-        if (stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT) return minimumTps + 20;
         if (stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR) return minimumTps + 40;
         return minimumTps;
     }
@@ -62,7 +100,7 @@ public final class GardenTestSequence {
 
     // Deploy while approaching, independently of the tighter final pose tolerance.
     public void approachFlower(double remaining, double lateralError, double headingErrorDeg) {
-        if (stage == Stage.FLOWER_IN && remaining >= 0 && remaining <= 2.25
+        if (stage == Stage.FLOWER_IN && remaining >= 0 && remaining <= 3.5
                 && Math.abs(lateralError) <= 1.25 && Math.abs(headingErrorDeg) <= 4) deployed = true;
     }
 
@@ -76,7 +114,7 @@ public final class GardenTestSequence {
 
     // Only this stationary approach uses the close-range extension below 36 in.
     public static double farTps(double range, double x, double y) {
-        if (!Double.isFinite(range) || range < 29 || range > 39 || !Double.isFinite(x + y)) return 0;
+        if (!Double.isFinite(range) || range < 29 || range > 40 || !Double.isFinite(x + y)) return 0;
         return Math.round(ShotTable.TRIAL_UNALIGNED.extendedSpeed(range)
                 + ShotTable.trialZoneAdjustment(true, x, y, false));
     }
@@ -84,6 +122,10 @@ public final class GardenTestSequence {
     private void enter(Stage next, long now) {
         // Stay deployed until a future departure path clears the flower.
         if (next == Stage.FLOWER_COLLECT) deployed = true;
+        if (next == Stage.FLOWER_COLLECT || next == Stage.FLOWER_FINISH) {
+            emptySince = lastFlower = -1;
+            emptySamples = 0;
+        }
         if (next == Stage.FAR_SHOT || next == Stage.FLOWER_SHOT) {
             gate = PairBlocker.autonomous(PairBlocker.Mode.PAIRED);
             pulses = 0;
@@ -105,6 +147,15 @@ public final class GardenTestSequence {
                        boolean pathDone, boolean atGoal) {
         double elapsed = (now - since) * 1e-9;
         if (stage == Stage.STOPPED) return;
+        if (stage == Stage.FAR_SHOT) {
+            if (open) rapidOpenNs += now - rapidLast;
+            rapidLast = now;
+            if (open && (!shotAligned || !localized || !atGoal)) {
+                open = false;
+                lostAt = now;
+                readySince = -1;
+            }
+        }
         // A stationary, closed gate can wait out a transient Pinpoint fault.
         // Never continue a drive or an interrupted pulse on an uncertain pose.
         boolean table = stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT;
@@ -144,17 +195,17 @@ public final class GardenTestSequence {
                     stop("lost flower alignment");
                     return;
                 }
-                // Fall through to the same four-pulse gate as both earlier shots.
+                // Share the readiness checks before selecting the firing mode.
             case FAR_SHOT:
             case PRELOAD:
                 if (elapsed >= 8) {
                     stop("timeout: " + status);
                     return;
                 }
-                if (!shotAligned || !Double.isFinite(target) || target <= 0) {
+                if (!shotAligned || (stage == Stage.FAR_SHOT && !atGoal) || !Double.isFinite(target) || target <= 0) {
                     readySince = -1;
                     status = !shotAligned ? (stage == Stage.PRELOAD ? "start heading" : "table aim") : "invalid target";
-                    if (open || pulses > 0) stop(status);
+                    if (open || (pulses > 0 && stage != Stage.PRELOAD)) stop(status);
                     return;
                 }
                 if (readySince < 0) readySince = now;
@@ -167,7 +218,23 @@ public final class GardenTestSequence {
                     status = "table aim settling";
                     return;
                 }
-                // Check every preload and garden ball, but never extend an open pulse.
+                if (stage == Stage.FAR_SHOT) {
+                    // Count only actual open time. There is no ball counter or pair pause.
+                    if (rapidOpenNs >= 1_600_000_000L) {
+                        open = false;
+                        enter(Stage.FAR_CLEAR, now);
+                    } else {
+                        boolean high = measured > ceiling(target);
+                        open = !high && measured >= (open ? target - 220 : feedFloor());
+                        status = high ? "rapid overspeed" : open ? "garden rapid fire" : "rapid spin-up";
+                    }
+                    return;
+                }
+                // Do not extend a pulse already in progress.
+                if (!open && measured > ceiling(target)) {
+                    status = "above feed speed";
+                    return;
+                }
                 double floor = feedFloor();
                 if (!open && (stage != Stage.FLOWER_SHOT || pulses == 0) && measured < floor) {
                     status = pulses == 0 ? "below feed speed" : "recovery below feed speed";
@@ -177,8 +244,7 @@ public final class GardenTestSequence {
                 status = gate.phase();
                 if (pulses == 2 && !next && measured < floor) status = "recovery below feed speed";
                 if (open && !next && ++pulses == 4) {
-                    enter(stage == Stage.FLOWER_SHOT ? Stage.FLOWER_CLEAR
-                            : stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.CLEAR_SHOT, now);
+                    enter(stage == Stage.FLOWER_SHOT ? Stage.FLOWER_CLEAR : Stage.CLEAR_SHOT, now);
                 }
                 open = next;
                 break;
@@ -201,8 +267,13 @@ public final class GardenTestSequence {
             case FLOWER_COLLECT:
             case FLOWER_FINISH:
                 if (!atGoal) stop("lost flower alignment");
-                else if (stage == Stage.FLOWER_COLLECT && elapsed >= 1.5) enter(Stage.FLOWER_BACK, now);
-                else if (stage == Stage.FLOWER_FINISH && elapsed >= 1.25) enter(Stage.FLOWER_SHOT, now);
+                else if (stage == Stage.FLOWER_COLLECT && elapsed >= 1.5) {
+                    firstPassEmpty = likelyEmpty(now);
+                    enter(Stage.FLOWER_BACK, now);
+                } else if (stage == Stage.FLOWER_FINISH && elapsed >= 1.25) {
+                    if (firstPassEmpty && likelyEmpty(now)) stop("likely empty after both flower passes");
+                    else enter(Stage.FLOWER_SHOT, now);
+                }
                 break;
             case FLOWER_CLEAR:
                 if (elapsed >= .25) stop("complete");
