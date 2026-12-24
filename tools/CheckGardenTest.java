@@ -12,7 +12,7 @@ public class CheckGardenTest {
     }
 
     private static void checkTableRecovery() {
-        for (int trial = 0; trial < 5; trial++) {
+        for (int trial = 0; trial < 6; trial++) {
             GardenTestSequence s = new GardenTestSequence(0, false, 1400);
             int t = 0;
             while (s.stage() != FAR_SHOT && t < 5000) {
@@ -22,6 +22,18 @@ public class CheckGardenTest {
             require(s.stage() == FAR_SHOT);
             for (int dt = 0; dt <= 920; dt += 10) tick(s, t+dt, 1440, true);
             require(s.pulses() == 0 && s.open());
+            if (trial == 5) {
+                tick(s, t+930, 1520, true);
+                tick(s, t+1029, 1520, true);
+                require(s.open());
+                tick(s, t+1030, 1520, true);
+                require(!s.open());
+                tick(s, t+1040, 1500, true);
+                require(s.open());
+                tick(s, t+1050, 1544, true);
+                require(!s.open());
+                continue;
+            }
             // Pause the rapid stream on either a pose fault or loss of table aim.
             long fault = (t+1100)*1000000L;
             s.update(fault, trial == 4, false, 1484, 1200, false, true);
@@ -262,7 +274,7 @@ public class CheckGardenTest {
             int farOpens = 0;
             for (int dt = 0; dt < 4000; dt += step) {
                 boolean previous = s.open();
-                double wheel = dt < 800 ? 1540 : dt < 1100 ? 1480 : dt < 1400 ? 1360 : 1460;
+                double wheel = dt < 800 ? 1540 : dt < 1100 ? ((dt / step) % 2 == 0 ? 1480 : 1520) : dt < 1400 ? 1360 : 1460;
                 s.update((t+5000+dt)*1000000L, true, true, 1484, wheel, false, s.stage() != FLOWER_IN);
                 if (!previous && s.open()) farOpens++;
                 if (dt < 800) require(!s.open());
@@ -276,7 +288,13 @@ public class CheckGardenTest {
             require(!s.loaderDown());
             s.approachFlower(3.50, 0.5, 0.4);
             require(s.loaderDown() && s.stage() == FLOWER_IN && s.intakeRunning());
-            tick(s, t+9000, 0, true);
+            long end = (t+9000)*1000000L;
+            require(!s.settledFlower(end-200000000L, .28, 3, 0));
+            require(!s.settledFlower(end-180000000L, .28, 0, 5));
+            require(!s.settledFlower(end-150000000L, .6, 0, 0));
+            require(!s.settledFlower(end-120000000L, .28, .01, .1));
+            require(!s.settledFlower(end-60000000L, .28, .01, .1));
+            tick(s, t+9000, 0, s.settledFlower(end, .28, .01, .1));
             require(s.stage() == FLOWER_COLLECT && s.loaderDown());
             require(!s.open());
             tick(s, t+10499, 1420, true);

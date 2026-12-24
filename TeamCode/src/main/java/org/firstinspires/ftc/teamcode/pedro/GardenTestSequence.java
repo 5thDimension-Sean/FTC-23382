@@ -19,6 +19,19 @@ public final class GardenTestSequence {
     private final boolean retryEnabled;
     private boolean retried;
     private long rapidLast, rapidOpenNs;
+    private long settledSince = -1, lastSettleSample = -1, highSince = -1;
+
+    // A short flower path can stay busy while the chassis rests against the flower.
+    public boolean settledFlower(long now, double distance, double speed, double turnDeg) {
+        if (!(stage == Stage.FLOWER_IN || stage == Stage.FLOWER_BACK || stage == Stage.FLOWER_RETURN)
+                || !(distance <= .5 && speed < 2 && Math.abs(turnDeg) < 4)) {
+            settledSince = -1;
+            return false;
+        }
+        if (settledSince < 0 || now - lastSettleSample > 100_000_000L) settledSince = now;
+        lastSettleSample = now;
+        return now - settledSince >= 120_000_000L;
+    }
     private int emptySamples;
     private long emptySince = -1, lastFlower = -1;
     private boolean firstPassEmpty;
@@ -131,6 +144,7 @@ public final class GardenTestSequence {
             pulses = 0;
             readySince = -1;
         }
+        settledSince = highSince = -1;
         stage = next;
         status = next.name();
         since = now;
@@ -152,6 +166,7 @@ public final class GardenTestSequence {
             rapidLast = now;
             if (open && (!shotAligned || !localized || !atGoal)) {
                 open = false;
+                highSince = -1;
                 lostAt = now;
                 readySince = -1;
             }
@@ -224,7 +239,12 @@ public final class GardenTestSequence {
                         open = false;
                         enter(Stage.FAR_CLEAR, now);
                     } else {
-                        boolean high = measured > ceiling(target);
+                        // Ignore brief 1500/1520 TPS oscillations only during an active stream.
+                        boolean above = measured > ceiling(target);
+                        if (!above || !open) highSince = -1;
+                        else if (highSince < 0) highSince = now;
+                        boolean high = above && (!open || measured >= target + 60
+                                || now - highSince >= 100_000_000L);
                         open = !high && measured >= (open ? target - 220 : feedFloor());
                         status = high ? "rapid overspeed" : open ? "garden rapid fire" : "rapid spin-up";
                     }

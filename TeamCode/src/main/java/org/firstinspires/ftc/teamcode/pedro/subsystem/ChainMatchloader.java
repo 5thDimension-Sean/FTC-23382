@@ -19,7 +19,13 @@ public final class ChainMatchloader {
     }
 
     public void drive() { move(DRIVE); }
-    public void down() { move(DOWN); }
+    public void down() {
+        move(DOWN);
+        servo.setPwmEnable();
+    }
+
+    public boolean pwmEnabled() { return servo.isPwmEnabled(); }
+    public int port() { return servo.getPortNumber(); }
     public double position() { return command; }
 
     public void toggleDriveDown() {

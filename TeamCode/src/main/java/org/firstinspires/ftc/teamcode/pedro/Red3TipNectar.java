@@ -228,8 +228,19 @@ public final class Red3TipNectar extends OpMode {
         if (before == Stage.FAR_SHOT || before == Stage.FAR_CLEAR) goalPath = cross;
         if (before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH
                 || before == Stage.FLOWER_SHOT) goalPath = flower;
-        test.update(System.nanoTime(), ready, aligned, target, speed,
-                moving && !drive.isBusy(), goalPath != null && near(pose, goalPath.endPose()));
+        long sampleTime = System.nanoTime();
+        boolean atGoal = goalPath != null && near(pose, goalPath.endPose());
+        boolean done = moving && !drive.isBusy();
+        if (ready && !done && (before == Stage.FLOWER_IN || before == Stage.FLOWER_BACK
+                || before == Stage.FLOWER_RETURN)) {
+            Velocity v = drive.velocity();
+            Pose end = path.endPose();
+            double distance = Math.hypot(end.x() - pose.x(), end.y() - pose.y());
+            done = test.settledFlower(sampleTime, atGoal ? distance : Double.POSITIVE_INFINITY,
+                    Math.hypot(v.vx, v.vy), Math.toDegrees(v.omega));
+            if (done) RobotLog.ii("Red3Test", "settled %s while busy remaining=%.2f", before, distance);
+        }
+        test.update(sampleTime, ready, aligned, target, speed, done, atGoal);
         Stage stage = test.stage();
         if (stage != before) RobotLog.ii("Red3Test", "%s -> %s pose=%s pulses=%d %s",
                 before, stage, pose, test.pulses(), test.reason());
@@ -240,10 +251,14 @@ public final class Red3TipNectar extends OpMode {
         }
         if (!wasDown && test.loaderDown()) {
             matchLoader.down();
-            RobotLog.ii("Red3Test", "loader down pose=%s remaining=%.2f", pose,
+            RobotLog.ii("Red3Test", "loader down command=%.4f port=%d pwm=%b pose=%s remaining=%.2f",
+                    matchLoader.position(), matchLoader.port(), matchLoader.pwmEnabled(), pose,
                     Math.hypot(pose.x()-flower.endPose().x(), pose.y()-flower.endPose().y()));
         }
         if (stage != before) {
+            if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {
+                RobotLog.ii("Red3Test", "loader hold command=%.4f pwm=%b", matchLoader.position(), matchLoader.pwmEnabled());
+            }
             if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT) tableAim.reset();
             if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_COLLECT
                     || stage == Stage.FLOWER_FINISH) {
