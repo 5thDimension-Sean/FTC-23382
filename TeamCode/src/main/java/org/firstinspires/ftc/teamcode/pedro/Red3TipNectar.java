@@ -113,9 +113,12 @@ public final class Red3TipNectar extends OpMode {
         resetRuntime();
     }
 
-    private static boolean near(Pose pose, Pose goal) {
-        return Math.hypot(pose.x() - goal.x(), pose.y() - goal.y()) <= GardenTestSequence.ARRIVAL_IN
-                && Math.abs(Math.IEEEremainder(pose.heading() - goal.heading(), 2 * Math.PI)) <= Math.toRadians(4);
+    private static double headingErrorDeg(Pose pose, Pose goal) {
+        return Math.toDegrees(Math.IEEEremainder(pose.heading() - goal.heading(), 2 * Math.PI));
+    }
+
+    private boolean near(Pose pose, Pose goal) {
+        return test.nearGoal(Math.hypot(pose.x() - goal.x(), pose.y() - goal.y()), headingErrorDeg(pose, goal));
     }
 
     private Path pathFor(Stage stage) {
@@ -246,7 +249,21 @@ public final class Red3TipNectar extends OpMode {
                 || before == Stage.FLOWER_SHOT) goalPath = flower;
         long sampleTime = System.nanoTime();
         boolean atGoal = goalPath != null && near(pose, goalPath.endPose());
-        boolean done = moving && !drive.isBusy();
+        boolean done = false;
+        if (moving && ready && test.stage() != Stage.STOPPED) {
+            Pose end = path.endPose();
+            double miss = Math.hypot(end.x() - pose.x(), end.y() - pose.y());
+            double turn = headingErrorDeg(pose, end);
+            boolean correcting = test.correcting();
+            done = test.endpointDone(sampleTime, drive.isBusy(), miss, turn);
+            if (!correcting && test.correcting()) {
+                RobotLog.ii("Red3Test", "Pedro correction %s miss=%.3f heading=%.2f", before, miss, turn);
+                drive.hold(end);
+            }
+            if (test.correcting()) telemetry.addData("Pedro correction", "%.2f in / %.1f deg", miss, turn);
+            if (done) RobotLog.ii("Red3Test", "endpoint %s miss=%.3f heading=%.2f corrected=%b accepted=%b",
+                    before, miss, turn, test.correcting(), atGoal);
+        }
         if (ready && !done && (before == Stage.FLOWER_IN || before == Stage.FLOWER_BACK
                 || before == Stage.FLOWER_RETURN)) {
             Velocity v = drive.velocity();

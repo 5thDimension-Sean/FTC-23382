@@ -173,7 +173,46 @@ public class CheckGardenTest {
         System.out.println("Flower held aim, expiry, conflicts, motion and final pair passed");
     }
 
+    private static void checkPedroEndpoints() {
+        for (int trial = 0; trial < 6; trial++) {
+            GardenTestSequence s = new GardenTestSequence(0,false,1400);
+            int t = 0;
+            while (t < 6000 && s.stage() != CROSS) tick(s,t+=10,1420,true);
+            require(s.stage() == CROSS);
+            long now = (t+2900)*1000000L;
+            double miss = Math.hypot(45.053576-44,122.736951-122);
+            double angle = Math.toDegrees(1.583810 - Math.PI/2);
+            require(miss > 1.25 && s.nearGoal(miss,angle));
+            require(!s.endpointDone(now,true,miss,angle) && !s.correcting());
+            if (trial == 0) {
+                boolean done = s.endpointDone(now,false,miss,angle);
+                s.update(now,true,true,0,0,done,s.nearGoal(miss,angle));
+                require(s.stage()==FAR_SHOT && s.nearGoal(miss,angle) && !s.open());
+                s.update(now+700000000L,true,false,1445,1440,false,true);
+                require(!s.open());
+                continue;
+            }
+            if (trial == 1 || trial == 2) {
+                double error = trial == 1 ? 3.01 : 1;
+                double turn = trial == 1 ? 0 : 8.01;
+                s.update(now,true,true,0,0,s.endpointDone(now,false,error,turn),s.nearGoal(error,turn));
+                require(s.stage()==STOPPED && !s.correcting());
+                continue;
+            }
+            require(!s.endpointDone(now,false,2.7,6) && s.correcting());
+            require(!s.endpointDone(now+100000000L,true,2.3,5));
+            boolean success = trial == 3;
+            double error = success ? 1.2 : 2.3;
+            long end = now + (success ? 250000000L : 650000000L);
+            s.update(end,trial != 5,true,0,0,s.endpointDone(end,true,error,3),s.nearGoal(error,3));
+            require(s.stage()==(success ? FAR_SHOT : STOPPED) && !s.open());
+            if (success) require(!s.correcting());
+        }
+        System.out.println("18:42 crossing replay, Pedro correction, timeout and fault limits passed");
+    }
+
     public static void main(String[] args) {
+        checkPedroEndpoints();
         checkFlowerHold();
         checkFlowerInterruption();
         checkInterruptedGarden();

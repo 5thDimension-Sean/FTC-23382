@@ -57,7 +57,7 @@ public enum AutoPaths {
 
     Path[] nectar3Tip(Pose home) {
         // Face -X into the garden, then +Y toward the flower (left is -X).
-        return audience3Tip(home, 8.5, 44, 128);
+        return audience3Tip(home, 8.0, 44, 128);
     }
 
     private Path[] audience3Tip(Pose home, double gardenX, double flowerX, double flowerY) {

@@ -22,6 +22,29 @@ public final class GardenTestSequence {
 
     public static final double ARRIVAL_IN = 1.25;
 
+    private long correctingSince = -1;
+
+    // The table volley uses the measured pivot and tag trim, not the nominal endpoint.
+    // Use the same tolerance for arrival, shooting and clearance before the flower.
+    public boolean nearGoal(double distance, double headingDeg) {
+        boolean crossing = stage == Stage.CROSS || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
+        return distance <= (crossing ? 2.0 : ARRIVAL_IN) && Math.abs(headingDeg) <= 4;
+    }
+
+    public boolean correcting() { return correctingSince >= 0; }
+
+    // Pedro hold can remain busy indefinitely. After a small miss, judge the
+    // correction by measured position instead of waiting on a second busy flag.
+    public boolean endpointDone(long now, boolean busy, double distance, double headingDeg) {
+        if (busy && !correcting()) return false;
+        if (nearGoal(distance, headingDeg)) return true;
+        boolean canTrim = stage == Stage.CROSS || stage == Stage.GARDEN
+                || stage == Stage.BACK_UP || stage == Stage.REENTER;
+        if (!canTrim || !(distance <= 3 && Math.abs(headingDeg) <= 8)) return true;
+        if (!correcting()) correctingSince = now;
+        return now - correctingSince >= 650_000_000L;
+    }
+
     // A short flower path can stay busy while the chassis rests against the flower.
     public boolean settledFlower(long now, double distance, double speed, double turnDeg) {
         if (!(stage == Stage.FLOWER_IN || stage == Stage.FLOWER_BACK || stage == Stage.FLOWER_RETURN)
@@ -172,7 +195,7 @@ public final class GardenTestSequence {
             pulses = 0;
             readySince = -1;
         }
-        settledSince = -1;
+        correctingSince = settledSince = -1;
         stage = next;
         status = next.name();
         since = now;
