@@ -2,7 +2,8 @@ package org.firstinspires.ftc.teamcode.pedro;
 
 /** First red 3-tip test. Counts completed servo pulses, not sensed balls. */
 public final class GardenTestSequence {
-    public enum Stage { WAIT_PINPOINT, PRELOAD, CLEAR_SHOT, GARDEN, COLLECT, BACK_UP, REENTER, CROSS, FAR_SHOT, FAR_CLEAR, STOPPED }
+    public enum Stage { WAIT_PINPOINT, PRELOAD, CLEAR_SHOT, GARDEN, COLLECT, BACK_UP, REENTER, CROSS, FAR_SHOT, FAR_CLEAR, FLOWER_LOWER, FLOWER_IN, FLOWER_COLLECT,
+        FLOWER_BACK, FLOWER_RETURN, FLOWER_FINISH, FLOWER_SHOT, FLOWER_CLEAR, STOPPED }
     private PairBlocker gate = new PairBlocker(PairBlocker.Mode.PAIRED);
     private Stage stage = Stage.WAIT_PINPOINT;
     private long since;
@@ -48,6 +49,8 @@ public final class GardenTestSequence {
                 && lastSample - lightSince >= 350_000_000L;
     }
     public Stage stage() { return stage; }
+    private boolean deployed;
+    public boolean loaderDown() { return deployed; }
     public boolean open() { return open; }
     public int pulses() { return pulses; }
     public String reason() { return reason; }
@@ -61,6 +64,13 @@ public final class GardenTestSequence {
     }
 
     private void enter(Stage next, long now) {
+        // Stay deployed until a future departure path clears the flower.
+        if (next == Stage.FLOWER_LOWER) deployed = true;
+        if (next == Stage.FAR_SHOT || next == Stage.FLOWER_SHOT) {
+            gate = new PairBlocker(PairBlocker.Mode.PAIRED);
+            pulses = 0;
+            readySince = -1;
+        }
         stage = next;
         status = next.name();
         since = now;
@@ -86,6 +96,12 @@ public final class GardenTestSequence {
                 if (localized && shotAligned) enter(Stage.PRELOAD, now);
                 else if (elapsed >= 3) stop(localized ? "check start pose" : "Pinpoint not ready");
                 break;
+            case FLOWER_SHOT:
+                if (!atGoal) {
+                    stop("lost flower alignment");
+                    return;
+                }
+                // Fall through to the same four-pulse gate as both earlier shots.
             case FAR_SHOT:
             case PRELOAD:
                 if (elapsed >= 8) {
@@ -105,7 +121,7 @@ public final class GardenTestSequence {
                     return;
                 }
                 if (pulses == 0 && !open) {
-                    if (stage == Stage.FAR_SHOT && now - readySince < 600_000_000L) {
+                    if (stage != Stage.PRELOAD && now - readySince < 600_000_000L) {
                         status = "table aim settling";
                         return;
                     }
@@ -118,11 +134,35 @@ public final class GardenTestSequence {
                 status = gate.phase();
                 if (pulses == 2 && !next && measured < minimumTps) status = "recovery below feed speed";
                 if (open && !next && ++pulses == 4) {
-                    enter(stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.CLEAR_SHOT, now);
+                    enter(stage == Stage.FLOWER_SHOT ? Stage.FLOWER_CLEAR
+                            : stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.CLEAR_SHOT, now);
                 }
                 open = next;
                 break;
             case FAR_CLEAR:
+                if (!atGoal) stop("lost flower approach");
+                else if (elapsed >= .25) enter(Stage.FLOWER_LOWER, now);
+                break;
+            case FLOWER_LOWER:
+                if (!atGoal) stop("lost flower approach");
+                else if (elapsed >= .30) enter(Stage.FLOWER_IN, now);
+                break;
+            case FLOWER_IN:
+            case FLOWER_BACK:
+            case FLOWER_RETURN:
+                if (pathDone && atGoal) {
+                    enter(stage == Stage.FLOWER_IN ? Stage.FLOWER_COLLECT
+                            : stage == Stage.FLOWER_BACK ? Stage.FLOWER_RETURN : Stage.FLOWER_FINISH, now);
+                } else if (pathDone) stop("missed flower waypoint");
+                else if (elapsed >= 2) stop("flower path timeout");
+                break;
+            case FLOWER_COLLECT:
+            case FLOWER_FINISH:
+                if (!atGoal) stop("lost flower alignment");
+                else if (stage == Stage.FLOWER_COLLECT && elapsed >= 1.5) enter(Stage.FLOWER_BACK, now);
+                else if (stage == Stage.FLOWER_FINISH && elapsed >= 1.25) enter(Stage.FLOWER_SHOT, now);
+                break;
+            case FLOWER_CLEAR:
                 if (elapsed >= .25) stop("complete");
                 break;
             case CLEAR_SHOT:
@@ -135,9 +175,6 @@ public final class GardenTestSequence {
                 if (pathDone) {
                     if (!atGoal) stop("missed endpoint");
                     else if (stage == Stage.CROSS) {
-                        gate = new PairBlocker(PairBlocker.Mode.PAIRED);
-                        pulses = 0;
-                        readySince = -1;
                         enter(Stage.FAR_SHOT, now);
                     }
                     else if (stage == Stage.BACK_UP) enter(Stage.REENTER, now);
