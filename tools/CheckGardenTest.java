@@ -538,6 +538,16 @@ public class CheckGardenTest {
             }
             require(farOpens == 4 && s.pulses() == 4);
             require(s.stage() == FLOWER_IN && s.loaderDown() && !s.open() && s.intakeRunning());
+            long push = (t+8500)*1000000L;
+            require(s.flowerSpeed(push,3.18,.30,0)==.20);
+            require(s.flowerSpeed(push,2,.76,0)==.20);
+            require(s.flowerSpeed(push,2,.30,4.1)==.20);
+            require(s.flowerSpeed(push,Double.NaN,0,0)==.20);
+            require(s.flowerSpeed(push,3,.30,0)==.30);
+            require(s.flowerSpeed(push+100000000L,.5,.2,0)==.20);
+            require(s.flowerSpeed(push+249000000L,.77,.2,0)==.30);
+            require(s.flowerSpeed(push+250000000L,.77,.2,0)==.20);
+            require(s.flowerSpeed(push+310000000L,1.1,.2,0)==.20);
             long end = (t+9000)*1000000L;
             require(!s.settledFlower(end-200000000L, .28, 3, 0));
             require(!s.settledFlower(end-180000000L, .28, 0, 5));
@@ -551,8 +561,11 @@ public class CheckGardenTest {
             require(s.stage() == FLOWER_COLLECT && !s.open());
             tick(s, t+10500, 1420, true);
             require(s.stage() == FLOWER_BACK && !s.open() && s.loaderDown());
+            require(s.flowerSpeed((t+10700)*1000000L,2,0,0)==.20);
             tick(s, t+11000, 1420, true);
             require(s.stage() == FLOWER_RETURN && !s.open() && s.loaderDown());
+            require(s.flowerSpeed((t+11100)*1000000L,2.77,.21,0)==.30);
+            require(s.flowerSpeed((t+11350)*1000000L,1.13,.21,0)==.20);
             tick(s, t+11500, 1420, true);
             require(s.stage() == FLOWER_FINISH && !s.open());
             tick(s, t+12749, 1420, true);

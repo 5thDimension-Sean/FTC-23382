@@ -23,6 +23,17 @@ public final class GardenTestSequence {
     public static final double ARRIVAL_IN = 1.25;
 
     private long correctingSince = -1;
+    private long flowerPushStart = -1;
+
+    // The flower sits along +Y. Give each inbound leg one short push near contact.
+    // A stall or noisy distance reading must not restart the timer.
+    public double flowerSpeed(long now, double forwardIn, double lateralIn, double headingDeg) {
+        if ((stage != Stage.FLOWER_IN && stage != Stage.FLOWER_RETURN) || !deployed
+                || !(forwardIn > .5 && forwardIn <= 3 && Math.abs(lateralIn) <= .75
+                && Math.abs(headingDeg) <= 4)) return .20;
+        if (flowerPushStart < 0) flowerPushStart = now;
+        return now - flowerPushStart < 250_000_000L ? .30 : .20;
+    }
 
     // The table volley uses the measured pivot and tag trim, not the nominal endpoint.
     // Use the same tolerance for arrival, shooting and clearance before the flower.
@@ -225,7 +236,7 @@ public final class GardenTestSequence {
             pulses = 0;
             readySince = -1;
         }
-        correctingSince = settledSince = -1;
+        flowerPushStart = correctingSince = settledSince = -1;
         stage = next;
         status = next.name();
         since = now;

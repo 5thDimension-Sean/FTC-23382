@@ -60,7 +60,7 @@ public final class Red3TipNectar extends OpMode {
         // that can repeatedly request less than breakaway power. Cap speed instead.
         garden = route[0];
         cross = route[1].with(Constants.foresightConfig.maxPathSpeed.at(1.0));
-        flower = route[2].with(Constants.foresightConfig.maxPathSpeed.at(.20));
+        flower = route[2]; // Forward speed is capped per update, including the return.
         Pose pickup = garden.endPose();
         Pose retreat = new Pose(pickup.x() + 4, pickup.y(), Math.PI);
         backUp = Paths.line(pickup, retreat).constant(Math.PI)
@@ -193,10 +193,14 @@ public final class Red3TipNectar extends OpMode {
         }
         Path path = pathFor(before);
         boolean moving = path != null;
-        if (before == Stage.GARDEN) {
+        double speedCap = 0;
+        if (before == Stage.GARDEN || before == Stage.FLOWER_IN || before == Stage.FLOWER_RETURN) {
             Pose current = drive.pose();
-            double remaining = Math.hypot(current.x()-garden.endPose().x(), current.y()-garden.endPose().y());
-            Modifier cap = Constants.foresightConfig.maxPathSpeed.at(GardenTestSequence.gardenSpeed(remaining));
+            Pose end = path.endPose();
+            double dx = end.x() - current.x(), dy = end.y() - current.y();
+            speedCap = before == Stage.GARDEN ? GardenTestSequence.gardenSpeed(Math.hypot(dx, dy))
+                    : test.flowerSpeed(System.nanoTime(), dy, dx, headingErrorDeg(current, end));
+            Modifier cap = Constants.foresightConfig.maxPathSpeed.at(speedCap);
             cap.apply();
             try { drive.update(); } finally { cap.revert(); }
         } else if (moving) drive.update();
@@ -212,9 +216,9 @@ public final class Red3TipNectar extends OpMode {
         }
         if (moving && System.nanoTime() >= nextDriveLog) {
             nextDriveLog = System.nanoTime() + 200_000_000L;
-            RobotLog.ii("Red3Drive", "t=%.3f stage=%s pose=%s remaining=%.2f busy=%b drive=%s",
+            RobotLog.ii("Red3Drive", "t=%.3f stage=%s pose=%s remaining=%.2f busy=%b loopCap=%s drive=%s",
                     getRuntime(), before, pose, Math.hypot(path.endPose().x() - pose.x(), path.endPose().y() - pose.y()),
-                    drive.isBusy(), drive.drivetrain.debug());
+                    drive.isBusy(), speedCap > 0 ? Double.toString(speedCap) : "path", drive.drivetrain.debug());
         }
         double speed = gun.getFlywheelVelocity();
         if (before == Stage.COLLECT || before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH) samplePickup(System.nanoTime());
@@ -293,8 +297,7 @@ public final class Red3TipNectar extends OpMode {
                 flowerBack = Paths.line(pose, pullback).constant(Math.PI / 2)
                         .with(Constants.foresightConfig.maxPathSpeed.at(.20));
             } else if (stage == Stage.FLOWER_RETURN) {
-                flowerReturn = Paths.line(pose, flower.endPose()).constant(Math.PI / 2)
-                        .with(Constants.foresightConfig.maxPathSpeed.at(.20));
+                flowerReturn = Paths.line(pose, flower.endPose()).constant(Math.PI / 2);
             }
             if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {
                 RobotLog.ii("Red3Test", "loader hold command=%.4f pwm=%b", matchLoader.position(), matchLoader.pwmEnabled());
