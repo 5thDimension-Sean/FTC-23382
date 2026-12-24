@@ -172,10 +172,10 @@ public final class Red3TipNectar extends OpMode {
         telemetry.addData("Table shot", "%.2f in / %+.1f deg / %.0f TPS", range, angle, target);
         telemetry.addData("Red tag error / trim", "%.1f / %+.1f deg", tableAim.residual(), tableAim.trim());
         telemetry.addData("Table aim", "upright=%b still=%b command error=%.1f", upright, still, error);
-        if (now >= nextAimLog) {
+        if (now >= nextAimLog || (test.open() && !aligned)) {
             nextAimLog = now + 100_000_000L;
-            RobotLog.ii("Red3Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f tagError=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d",
-                    pose, range, angle, gun.commandedAngleDegrees(), tableAim.trim(), tableAim.residual(), gun.getFlywheelVelocity(), target, upright, still, test.pulses());
+            RobotLog.ii("Red3Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f tagError=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d confirmed=%b error=%.2f",
+                    pose, range, angle, gun.commandedAngleDegrees(), tableAim.trim(), tableAim.residual(), gun.getFlywheelVelocity(), target, upright, still, test.pulses(), gun.tagConfirmed(), error);
         }
         return aligned;
     }

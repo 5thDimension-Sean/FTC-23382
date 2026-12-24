@@ -34,6 +34,14 @@ public final class PairBlocker {
         paired = mode == Mode.PAIRED;
     }
 
+    // Advance to the normal closed interval without replaying a possibly released ball.
+    void closeActivePulse(long now) {
+        if (phase != Phase.FIRST && phase != Phase.SECOND) throw new IllegalStateException("No active pulse");
+        phase = phase == Phase.FIRST ? Phase.GAP : Phase.RECOVERY;
+        stable = false;
+        changedAt = now;
+    }
+
     public String phase() { return phase.name(); }
     public boolean waiting() { return phase == Phase.WAITING; }
 
@@ -93,17 +101,16 @@ public final class PairBlocker {
                 break;
             case FIRST:
                 if (elapsed < PULSE_NS) return true;
-                phase = Phase.GAP;
-                break;
+                closeActivePulse(now);
+                return false;
             case GAP:
                 if (elapsed < GAP_NS) return false;
                 phase = Phase.SECOND;
                 break;
             case SECOND:
                 if (elapsed < PULSE_NS) return true;
-                phase = Phase.RECOVERY;
-                stable = false;
-                break;
+                closeActivePulse(now);
+                return false;
             case RECOVERY:
                 if (minimumTps > 0) {
                     if (elapsed < recoveryNs || measured < minimumTps) return false;

@@ -199,6 +199,17 @@ public final class GardenTestSequence {
             }
             if (lostAt < 0) lostAt = now;
         }
+        // On a flower aim dropout, close immediately. Count the attempted pulse
+        // once, since we cannot tell whether the ball has already passed.
+        if (stage == Stage.FLOWER_SHOT && open && !shotAligned && localized && atGoal
+                && Double.isFinite(target) && target > 0 && Double.isFinite(measured) && measured >= 100) {
+            gate.closeActivePulse(now);
+            open = false;
+            if (++pulses == 4) {
+                enter(Stage.FLOWER_CLEAR, now);
+                return;
+            }
+        }
         // A dropped aim check between pulses should pause the closed gate, not end auto.
         if (table && localized && !open && pulses > 0 && !shotAligned && lostAt < 0) {
             lostAt = now;

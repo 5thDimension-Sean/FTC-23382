@@ -100,7 +100,44 @@ public class CheckGardenTest {
         System.out.println("Garden overspeed restart, interrupted pair finish and bounded deadlines passed");
     }
 
+    private static void checkFlowerInterruption() {
+        for (int trial = 0; trial < 4; trial++) {
+            GardenTestSequence s = new GardenTestSequence(0, false, 1400);
+            int t = 0;
+            while (t < 20000 && s.stage() != FLOWER_SHOT) tick(s, t+=10, 1420, true);
+            require(s.stage() == FLOWER_SHOT);
+            // 18:34 run: second pulse started 228 ms after the first, then lost aim 83 ms later.
+            long first = (t+10)*1000000L;
+            for (int dt : new int[]{0,600,704,828})
+                s.update(first+dt*1000000L, true, true, 1435, 1400, false, true);
+            require(s.open() && s.pulses() == 1);
+            long lost = first+911000000L;
+            s.update(lost, trial != 1, false, 1435, 1300, false, trial != 2);
+            require(!s.open());
+            if (trial == 1 || trial == 2) {
+                require(s.stage() == STOPPED);
+                continue;
+            }
+            require(s.stage() == FLOWER_SHOT && s.recoveringPose() && s.pulses() == 2);
+            if (trial == 3) {
+                s.update(lost+2500000000L, true, false, 1435, 1420, false, true);
+                require(s.stage() == STOPPED && !s.open());
+                continue;
+            }
+            int openings = 0;
+            for (int dt = 10; dt <= 1500; dt+=10) {
+                boolean prior = s.open();
+                s.update(lost+dt*1000000L, true, dt >= 200, 1435, 1420, false, true);
+                if (dt < 800) require(!s.open());
+                if (!prior && s.open()) openings++;
+            }
+            require(openings == 2 && s.pulses() == 4 && s.reason().contains("complete"));
+        }
+        System.out.println("Flower pulse two interruption, remaining pair, lost pose and timeout passed");
+    }
+
     public static void main(String[] args) {
+        checkFlowerInterruption();
         checkInterruptedGarden();
         checkTableRecovery();
         // Recorded Dec 24 17:50 preload samples. Tests timing only, not ball flight.
