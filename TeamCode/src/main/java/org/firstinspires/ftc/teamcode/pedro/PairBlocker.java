@@ -10,6 +10,7 @@ public final class PairBlocker {
     private static final long PULSE_NS = 100_000_000L;
     private static final long GAP_NS = 120_000_000L;
     private static final long MIN_RECOVERY_NS = 400_000_000L;
+    private static final long NECTAR_RECOVERY_NS = 200_000_000L;
     private static final long STABLE_NS = 80_000_000L;
     private static final double TOLERANCE_TPS = 20;
 
@@ -27,6 +28,7 @@ public final class PairBlocker {
     }
 
     public String phase() { return phase.name(); }
+    public boolean waiting() { return phase == Phase.WAITING; }
 
     public Mode mode() { return mode; }
 
@@ -65,6 +67,11 @@ public final class PairBlocker {
     }
 
     public boolean update(boolean permitted, double target, double measured, long now) {
+        return update(permitted, target, measured, now, 0);
+    }
+
+    // Red corner autonomous uses a minimum speed instead of the TeleOp settling band.
+    boolean update(boolean permitted, double target, double measured, long now, double minimumTps) {
         if (!permitted || !Double.isFinite(target) || target <= 0
                 || !Double.isFinite(measured) || measured < 100) {
             phase = Phase.WAITING;
@@ -91,6 +98,11 @@ public final class PairBlocker {
                 stable = false;
                 break;
             case RECOVERY:
+                if (minimumTps > 0) {
+                    if (elapsed < NECTAR_RECOVERY_NS || measured < minimumTps) return false;
+                    phase = Phase.FIRST;
+                    break;
+                }
                 if (Math.abs(target - measured) > TOLERANCE_TPS) {
                     stable = false;
                     return false;

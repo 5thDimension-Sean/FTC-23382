@@ -13,7 +13,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.teamcode.pedro.GardenTestSequence.Stage;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
-import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.ChainMatchloader;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
 @Autonomous(name = "Red 3 tip Nectar", group = "Test", preselectTeleOp = "23382 Teleop")
@@ -21,13 +21,14 @@ public final class Red3TipNectar extends OpMode {
     private static final Pose HOME = new Pose(31.5, 6.5, Math.PI);
     private final turret gun = new turret();
     private final intake roller = new intake();
-    private final loader triangle = new loader();
+    private final ChainMatchloader matchLoader = new ChainMatchloader();
     private final AimField aimField = new AimField();
     private Follower drive;
     private GoBildaPinpointDriver pinpoint;
     private Path garden, backUp, reenter, cross;
     private boolean retryEnabled;
     private long nextSample;
+    private long nextShotLog;
     private GardenTestSequence test;
     private boolean initialized, stopped;
     private double target;
@@ -35,7 +36,7 @@ public final class Red3TipNectar extends OpMode {
     @Override public void init() {
         Constants.selectedTeam = Constants.colorRight;
         Scheduler.reset();
-        triangle.init(hardwareMap);
+        matchLoader.init(hardwareMap);
         roller.init(hardwareMap);
         gun.init(hardwareMap);
         initialized = true;
@@ -73,14 +74,15 @@ public final class Red3TipNectar extends OpMode {
         aim(HOME);
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         telemetry.addData("Red corner start", HOME);
+        telemetry.addData("Chain loader start", "%.4f", matchLoader.position());
         telemetry.addData("Pose", drive.pose());
         telemetry.addLine("4 preload pulses > garden 40% > far approach > STOP");
     }
 
     @Override public void start() {
         Constants.setTeleOpAutoAlliance(Constants.colorRight);
-        triangle.position("drive");
-        test = new GardenTestSequence(System.nanoTime(), retryEnabled);
+        matchLoader.drive();
+        test = new GardenTestSequence(System.nanoTime(), retryEnabled, Constants.FLYWHEEL_MIN_FEED_TPS);
         resetRuntime();
     }
 
@@ -156,8 +158,13 @@ public final class Red3TipNectar extends OpMode {
         double speed = gun.getFlywheelVelocity();
         if (before == Stage.COLLECT) samplePickup(System.nanoTime());
         if (getRuntime() >= 29.5) test.stop("auto deadline");
+        double headingError = Math.toDegrees(Math.IEEEremainder(pose.heading() - HOME.heading(), 2 * Math.PI));
         boolean aligned = before == Stage.FAR_SHOT
-                ? ready && aimFar(pose, System.nanoTime()) : near(pose, HOME);
+                ? ready && aimFar(pose, System.nanoTime()) : Math.abs(headingError) <= 8;
+        // Check the starting location before authorizing the route.
+        if (before == Stage.WAIT_PINPOINT) aligned &= Math.hypot(pose.x()-HOME.x(), pose.y()-HOME.y()) <= 1.25;
+        if (before == Stage.PRELOAD && ready) target = Constants.flywheelTargetTps(pose);
+        boolean wasOpen = test.open();
         test.update(System.nanoTime(), ready, aligned, target, speed,
                 moving && !drive.isBusy(), moving && near(pose, path.endPose()));
         Stage stage = test.stage();
@@ -184,10 +191,22 @@ public final class Red3TipNectar extends OpMode {
         double wheelCommand = preload || far ? target : 0;
         gun.setFlywheelVelocity(wheelCommand);
         gun.moveBlocker(test.open() ? "open" : "close");
+        if (preload || far) {
+            telemetry.addData("Feed check", "%s / minimum %.0f TPS", test.status(), Constants.FLYWHEEL_MIN_FEED_TPS);
+            if (preload) telemetry.addData("Start heading error", "%+.1f deg / +/-8", headingError);
+            long now = System.nanoTime();
+            if (now >= nextShotLog || wasOpen != test.open() || stage != before) {
+                nextShotLog = now + 100_000_000L;
+                RobotLog.ii("Red3Test", "t=%.3f stage=%s actual=%.0f target=%.0f setpoint=%.0f minimum=%.0f aligned=%b open=%b pulses=%d check=%s",
+                        getRuntime(), stage, speed, wheelCommand, gun.flywheelSetpointTps(),
+                        Constants.FLYWHEEL_MIN_FEED_TPS, aligned, test.open(), test.pulses(), test.status());
+            }
+        }
         if (preload || far || stage == Stage.GARDEN || stage == Stage.COLLECT
                 || stage == Stage.BACK_UP || stage == Stage.REENTER) roller.setPowerGradual(1);
         else roller.stop();
         telemetry.addData("Stage", stage);
+        telemetry.addData("Chain loader", "%.4f", matchLoader.position());
         telemetry.addData("Garden retry", retryEnabled ? "Enabled" : "Log only");
         telemetry.addData("Garden load", "%.2f A / %s", roller.leftCurrentAmps() + roller.rightCurrentAmps(),
                 test.lightLoad(System.nanoTime()) ? "Light" : "Unconfirmed");

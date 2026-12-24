@@ -10,6 +10,8 @@ public final class GardenTestSequence {
     private boolean open;
     private int pulses;
     private String reason = "";
+    private String status = "Waiting for Pinpoint";
+    private final double minimumTps;
 
     private final boolean retryEnabled;
     private boolean retried;
@@ -17,8 +19,9 @@ public final class GardenTestSequence {
     private int lightSamples;
 
     public static final boolean DEFAULT_RETRY_ENABLED = true;
-    public GardenTestSequence(long now) { this(now, DEFAULT_RETRY_ENABLED); }
-    public GardenTestSequence(long now, boolean retryEnabled) {
+    public GardenTestSequence(long now, boolean retryEnabled, double minimumTps) {
+        if (!Double.isFinite(minimumTps) || minimumTps <= 0) throw new IllegalArgumentException("Feed speed");
+        this.minimumTps = minimumTps;
         since = now;
         this.retryEnabled = retryEnabled;
     }
@@ -48,6 +51,7 @@ public final class GardenTestSequence {
     public boolean open() { return open; }
     public int pulses() { return pulses; }
     public String reason() { return reason; }
+    public String status() { return status; }
 
     // Only this stationary approach uses the close-range extension below 36 in.
     public static double farTps(double range, double x, double y) {
@@ -58,6 +62,7 @@ public final class GardenTestSequence {
 
     private void enter(Stage next, long now) {
         stage = next;
+        status = next.name();
         since = now;
     }
 
@@ -84,23 +89,34 @@ public final class GardenTestSequence {
             case FAR_SHOT:
             case PRELOAD:
                 if (elapsed >= 8) {
-                    stop("aim, flywheel or recovery timeout");
+                    stop("timeout: " + status);
                     return;
                 }
-                if (!shotAligned || !Double.isFinite(target) || target <= 0 || !Double.isFinite(measured) || measured < 100) {
+                if (!shotAligned || !Double.isFinite(target) || target <= 0) {
                     readySince = -1;
-                    if (open || pulses > 0) stop("lost shot alignment or wheel speed");
+                    status = !shotAligned ? (stage == Stage.PRELOAD ? "start heading" : "table aim") : "invalid target";
+                    if (open || pulses > 0) stop(status);
+                    return;
+                }
+                if (readySince < 0) readySince = now;
+                if (!Double.isFinite(measured) || measured < 100) {
+                    status = "no flywheel speed";
+                    if (open || pulses > 0) stop(status);
                     return;
                 }
                 if (pulses == 0 && !open) {
-                    if (Math.abs(target - measured) > 20) {
-                        readySince = -1;
+                    if (stage == Stage.FAR_SHOT && now - readySince < 600_000_000L) {
+                        status = "table aim settling";
                         return;
                     }
-                    if (readySince < 0) readySince = now;
-                    if (now - readySince < (stage == Stage.FAR_SHOT ? 600_000_000L : 80_000_000L)) return;
+                    if (measured < minimumTps) {
+                        status = "below feed speed";
+                        return;
+                    }
                 }
-                boolean next = gate.update(true, target, measured, now);
+                boolean next = gate.update(true, target, measured, now, minimumTps);
+                status = gate.phase();
+                if (pulses == 2 && !next && measured < minimumTps) status = "recovery below feed speed";
                 if (open && !next && ++pulses == 4) {
                     enter(stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.CLEAR_SHOT, now);
                 }
