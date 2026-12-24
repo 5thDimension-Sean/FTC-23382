@@ -59,7 +59,7 @@ public final class Red3TipNectar extends OpMode {
         // Pedro 3.0.2 limits acceleration from measured speed each loop. At rest
         // that can repeatedly request less than breakaway power. Cap speed instead.
         garden = route[0];
-        cross = route[1].with(Constants.foresightConfig.maxPathSpeed.at(.80));
+        cross = route[1].with(Constants.foresightConfig.maxPathSpeed.at(1.0));
         flower = route[2].with(Constants.foresightConfig.maxPathSpeed.at(.20));
         Pose tip = flower.endPose();
         Pose pullback = new Pose(tip.x(), tip.y() - 3, Math.PI / 2);
@@ -168,14 +168,22 @@ public final class Red3TipNectar extends OpMode {
         target = test.stage() == Stage.FAR_SHOT
                 ? GardenTestSequence.gardenShotTps(range, pose.x(), pose.y())
                 : GardenTestSequence.farTps(range, pose.x(), pose.y());
-        boolean aligned = near(pose, test.stage() == Stage.FLOWER_SHOT ? flower.endPose() : cross.endPose()) && still && upright && (!acquiring || tableAim.settled(now)) && Math.abs(error) <= 1;
+        boolean flowerVolley = test.stage() == Stage.FLOWER_SHOT;
+        boolean onTarget = near(pose, flowerVolley ? flower.endPose() : cross.endPose())
+                && still && Math.abs(error) <= 1;
+        boolean live = upright && (!acquiring || tableAim.settled(now));
+        boolean aligned = flowerVolley
+                ? tableAim.flowerAim(now, live, gun.hiveObservationMissing() && !gun.isHiveCellTipped(false),
+                        onTarget, gun.commandedAngleDegrees(), test.pulses(), test.open())
+                : onTarget && live;
+        if (aligned && !live) telemetry.addLine("Flower: holding last confirmed aim");
         telemetry.addData("Table shot", "%.2f in / %+.1f deg / %.0f TPS", range, angle, target);
         telemetry.addData("Red tag error / trim", "%.1f / %+.1f deg", tableAim.residual(), tableAim.trim());
         telemetry.addData("Table aim", "upright=%b still=%b command error=%.1f", upright, still, error);
         if (now >= nextAimLog || (test.open() && !aligned)) {
             nextAimLog = now + 100_000_000L;
-            RobotLog.ii("Red3Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f tagError=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d confirmed=%b error=%.2f",
-                    pose, range, angle, gun.commandedAngleDegrees(), tableAim.trim(), tableAim.residual(), gun.getFlywheelVelocity(), target, upright, still, test.pulses(), gun.tagConfirmed(), error);
+            RobotLog.ii("Red3Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f tagError=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d confirmed=%b error=%.2f held=%b",
+                    pose, range, angle, gun.commandedAngleDegrees(), tableAim.trim(), tableAim.residual(), gun.getFlywheelVelocity(), target, upright, still, test.pulses(), gun.tagConfirmed(), error, aligned && !live);
         }
         return aligned;
     }

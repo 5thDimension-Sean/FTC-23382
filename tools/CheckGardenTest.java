@@ -136,7 +136,45 @@ public class CheckGardenTest {
         System.out.println("Flower pulse two interruption, remaining pair, lost pose and timeout passed");
     }
 
+    private static void checkFlowerHold() {
+        NectarAim aim = new NectarAim();
+        require(!aim.flowerAim(0,false,true,true,-165,2,false));
+        require(aim.flowerAim(1,true,false,true,-165,0,false));
+        require(!aim.flowerAim(2,false,true,true,-165,1,false));
+        require(aim.flowerAim(3,false,true,true,-165,1,true));
+        require(aim.flowerAim(1500000001L,false,true,true,-165,3,false));
+        require(!aim.flowerAim(1500000002L,false,true,true,-165,3,false));
+        for (int fault=0; fault<4; fault++) {
+            aim.reset();
+            require(aim.flowerAim(10,true,false,true,-165,2,false));
+            if (fault == 0) aim.reset();
+            else require(!aim.flowerAim(20,false,fault!=1,fault!=2,fault==3?-163:-165,2,false));
+            require(!aim.flowerAim(30,false,true,true,-165,2,false));
+        }
+        GardenTestSequence s = new GardenTestSequence(0,false,1400);
+        int t = 0;
+        while (t < 20000 && s.stage()!=FLOWER_SHOT) tick(s,t+=10,1420,true);
+        require(s.stage()==FLOWER_SHOT);
+        int openings = 0;
+        for (int dt=0; dt<=1700 && s.stage()==FLOWER_SHOT; dt+=10) {
+            long now = (t+dt)*1000000L;
+            boolean wasOpen = s.open();
+            // Camera disappears 80 ms into the second pulse, as in the 18:34 run.
+            boolean visible = dt < 900;
+            boolean aligned = aim.flowerAim(now,visible,!visible,true,-165.3,s.pulses(),wasOpen);
+            s.update(now,true,aligned,1435,dt>=900 && dt<1300 ? 1300 : 1420,false,true);
+            if (!wasOpen && s.open()) {
+                openings++;
+                if (openings==3) require(dt==1300);
+            }
+            require(!s.recoveringPose());
+        }
+        require(openings==4 && s.stage()==FLOWER_CLEAR && !s.open());
+        System.out.println("Flower held aim, expiry, conflicts, motion and final pair passed");
+    }
+
     public static void main(String[] args) {
+        checkFlowerHold();
         checkFlowerInterruption();
         checkInterruptedGarden();
         checkTableRecovery();

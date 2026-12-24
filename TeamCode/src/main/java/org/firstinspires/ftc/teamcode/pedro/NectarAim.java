@@ -6,15 +6,36 @@ public final class NectarAim {
     private double command, lastFrame, mean, trim, residual = Double.NaN;
     private int samples;
     private double offsetDeg;
+    private long flowerLockAt = -1;
+    private double flowerCommand;
 
     public void reset() { reset(0); }
 
     public void reset(double offsetDeg) {
         this.offsetDeg = offsetDeg;
+        flowerLockAt = -1;
         stableSince = verifiedAt = sampledAt = -1;
         samples = 0;
         trim = 0;
         residual = Double.NaN;
+    }
+
+    // Only bridge missing observations from pulse two through the final pair.
+    // A conflicting row, a tipped cell or motion cancels the saved command.
+    public boolean flowerAim(long now, boolean live, boolean missing, boolean onTarget,
+                             double angle, int completed, boolean open) {
+        if (!onTarget || !Double.isFinite(angle) || (!live && !missing)) {
+            flowerLockAt = -1;
+            return false;
+        }
+        if (live) {
+            flowerLockAt = now;
+            flowerCommand = angle;
+            return true;
+        }
+        if (Math.abs(angle - flowerCommand) > 1) flowerLockAt = -1;
+        return (completed >= 2 || (completed == 1 && open)) && flowerLockAt >= 0
+                && now >= flowerLockAt && now - flowerLockAt <= 1_500_000_000L;
     }
 
     // Camera sees the tag relative to the turret. Subtract the expected tag
