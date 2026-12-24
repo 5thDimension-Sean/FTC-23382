@@ -62,6 +62,16 @@ public class CheckGardenTest {
         a.reset();
         for (int n = 1; n <= 6; n++) a.observe(n, 50, n);
         require(a.trim() == 0 && !a.settled(10));
+        for (double offset : new double[]{-1.75, 1.75}) {
+            a.reset(offset);
+            require(a.trim() == offset);
+            for (int n = 1; n <= 3; n++) a.observe(n, -5 - offset, n);
+            require(a.trim() == -5 + offset);
+            for (int n = 4; n <= 6; n++) a.observe(n, -offset, n);
+            require(a.settled(6) && a.trim() == -5 + offset && a.residual() == 0);
+        }
+        a.reset();
+        require(a.trim() == 0 && !a.settled(7));
         System.out.println("Table pose recovery, preserved pair count and bounded tag trim passed");
     }
 

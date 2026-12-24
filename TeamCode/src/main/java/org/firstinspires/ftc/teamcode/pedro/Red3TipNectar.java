@@ -21,6 +21,8 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 public final class Red3TipNectar extends OpMode {
     private static final Pose HOME = new Pose(31.5, 6.5, Math.PI);
     private static final double PRELOAD_LEFT_DEG = 6.0;
+    // From behind the turret, -1.75 degrees is about one inch right at 32.7 inches.
+    private static final double GARDEN_AIM_DEG = -1.75;
     private final turret gun = new turret();
     private final intake roller = new intake();
     private final ChainMatchloader matchLoader = new ChainMatchloader();
@@ -201,7 +203,7 @@ public final class Red3TipNectar extends OpMode {
         if (ready != wasReady) {
             RobotLog.ii("Red3Test", "stage=%s pinpoint=%s ready=%b pose=%s", before, device, ready, pose);
             wasReady = ready;
-            if (!ready) tableAim.reset();
+            if (!ready) tableAim.reset(before == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
         }
         if (moving && System.nanoTime() >= nextDriveLog) {
             nextDriveLog = System.nanoTime() + 200_000_000L;
@@ -265,7 +267,9 @@ public final class Red3TipNectar extends OpMode {
             if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {
                 RobotLog.ii("Red3Test", "loader hold command=%.4f pwm=%b", matchLoader.position(), matchLoader.pwmEnabled());
             }
-            if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT) tableAim.reset();
+            if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT) {
+                tableAim.reset(stage == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
+            }
             if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_COLLECT
                     || stage == Stage.FLOWER_FINISH) {
                 drive.stop();

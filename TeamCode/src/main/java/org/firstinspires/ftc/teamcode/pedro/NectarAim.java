@@ -5,8 +5,12 @@ public final class NectarAim {
     private long stableSince = -1, verifiedAt = -1, sampledAt = -1;
     private double command, lastFrame, mean, trim, residual = Double.NaN;
     private int samples;
+    private double offsetDeg;
 
-    public void reset() {
+    public void reset() { reset(0); }
+
+    public void reset(double offsetDeg) {
+        this.offsetDeg = offsetDeg;
         stableSince = verifiedAt = sampledAt = -1;
         samples = 0;
         trim = 0;
@@ -37,6 +41,9 @@ public final class NectarAim {
     public void observe(double frame, double error, long now) {
         if (!Double.isFinite(frame) || (sampledAt >= 0 && frame <= lastFrame)) return;
         lastFrame = frame;
+        // A turret-mounted camera sees the center displaced by the opposite
+        // angle when the shooter is correctly aimed at the requested offset.
+        error += offsetDeg;
         residual = error;
         if (!Double.isFinite(error) || Math.abs(error) > 35) {
             verifiedAt = -1;
@@ -58,7 +65,7 @@ public final class NectarAim {
         stableSince = verifiedAt = -1;
     }
 
-    public double trim() { return trim; }
+    public double trim() { return trim + offsetDeg; }
     public double residual() { return residual; }
     public boolean settled(long now) { return verifiedAt >= 0 && now - verifiedAt <= 300_000_000L; }
 }
