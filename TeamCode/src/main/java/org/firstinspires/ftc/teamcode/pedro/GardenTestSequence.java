@@ -28,7 +28,12 @@ public final class GardenTestSequence {
     // Use the same tolerance for arrival, shooting and clearance before the flower.
     public boolean nearGoal(double distance, double headingDeg) {
         boolean crossing = stage == Stage.CROSS || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
-        return distance <= (crossing ? 2.0 : ARRIVAL_IN) && Math.abs(headingDeg) <= 4;
+        // Flower contact varies with the loader. Keep the same window through
+        // both pickup dwells and the final aim check, but not the reverse path.
+        boolean flower = stage == Stage.FLOWER_IN || stage == Stage.FLOWER_COLLECT
+                || stage == Stage.FLOWER_RETURN || stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT;
+        double tolerance = flower ? 2.5 : crossing ? 2.0 : ARRIVAL_IN;
+        return distance <= tolerance && Math.abs(headingDeg) <= 4;
     }
 
     public boolean correcting() { return correctingSince >= 0; }
@@ -48,7 +53,7 @@ public final class GardenTestSequence {
     // A short flower path can stay busy while the chassis rests against the flower.
     public boolean settledFlower(long now, double distance, double speed, double turnDeg) {
         if (!(stage == Stage.FLOWER_IN || stage == Stage.FLOWER_BACK || stage == Stage.FLOWER_RETURN)
-                || !(distance <= (stage == Stage.FLOWER_BACK ? .5 : ARRIVAL_IN) && speed < 2 && Math.abs(turnDeg) < 4)) {
+                || !(distance <= (stage == Stage.FLOWER_BACK ? .5 : 2.0) && speed < 2 && Math.abs(turnDeg) < 4)) {
             settledSince = -1;
             return false;
         }
@@ -331,11 +336,18 @@ public final class GardenTestSequence {
             case FLOWER_IN:
             case FLOWER_BACK:
             case FLOWER_RETURN:
-                if (pathDone && atGoal) {
-                    enter(stage == Stage.FLOWER_IN ? Stage.FLOWER_COLLECT
-                            : stage == Stage.FLOWER_BACK ? Stage.FLOWER_RETURN : Stage.FLOWER_FINISH, now);
-                } else if (pathDone) stop("missed flower waypoint");
-                else if (elapsed >= 2) stop("flower path timeout");
+                if (!pathDone && elapsed < 2) break;
+                if (!atGoal) {
+                    stop(pathDone ? "missed flower waypoint" : "flower timeout outside pickup window");
+                    break;
+                }
+                // A busy follower at the deadline must not cancel the intake cycle.
+                // After two seconds of intaking on approach, start the retry directly.
+                if (stage == Stage.FLOWER_IN) {
+                    enter(pathDone ? Stage.FLOWER_COLLECT : Stage.FLOWER_BACK, now);
+                } else {
+                    enter(stage == Stage.FLOWER_BACK ? Stage.FLOWER_RETURN : Stage.FLOWER_FINISH, now);
+                }
                 break;
             case FLOWER_COLLECT:
             case FLOWER_FINISH:

@@ -61,12 +61,6 @@ public final class Red3TipNectar extends OpMode {
         garden = route[0];
         cross = route[1].with(Constants.foresightConfig.maxPathSpeed.at(1.0));
         flower = route[2].with(Constants.foresightConfig.maxPathSpeed.at(.20));
-        Pose tip = flower.endPose();
-        Pose pullback = new Pose(tip.x(), tip.y() - 3, Math.PI / 2);
-        flowerBack = Paths.line(tip, pullback).constant(Math.PI / 2)
-                .with(Constants.foresightConfig.maxPathSpeed.at(.20));
-        flowerReturn = Paths.line(pullback, tip).constant(Math.PI / 2)
-                .with(Constants.foresightConfig.maxPathSpeed.at(.20));
         Pose pickup = garden.endPose();
         Pose retreat = new Pose(pickup.x() + 4, pickup.y(), Math.PI);
         backUp = Paths.line(pickup, retreat).constant(Math.PI)
@@ -289,6 +283,19 @@ public final class Red3TipNectar extends OpMode {
                     Math.hypot(pose.x()-cross.endPose().x(), pose.y()-cross.endPose().y()));
         }
         if (stage != before) {
+            if (!done && (before == Stage.FLOWER_IN || before == Stage.FLOWER_BACK
+                    || before == Stage.FLOWER_RETURN)) {
+                RobotLog.ii("Red3Test", "flower timeout recovery %s -> %s pose=%s", before, stage, pose);
+            }
+            // Use the measured contact point instead of assuming the drive reached Y=128.
+            if (stage == Stage.FLOWER_BACK) {
+                Pose pullback = new Pose(pose.x(), pose.y() - 3, Math.PI / 2);
+                flowerBack = Paths.line(pose, pullback).constant(Math.PI / 2)
+                        .with(Constants.foresightConfig.maxPathSpeed.at(.20));
+            } else if (stage == Stage.FLOWER_RETURN) {
+                flowerReturn = Paths.line(pose, flower.endPose()).constant(Math.PI / 2)
+                        .with(Constants.foresightConfig.maxPathSpeed.at(.20));
+            }
             if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {
                 RobotLog.ii("Red3Test", "loader hold command=%.4f pwm=%b", matchLoader.position(), matchLoader.pwmEnabled());
             }
