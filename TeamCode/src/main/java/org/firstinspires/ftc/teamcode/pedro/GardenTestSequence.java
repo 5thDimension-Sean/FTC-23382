@@ -20,10 +20,12 @@ public final class GardenTestSequence {
     private boolean retried;
     private long settledSince = -1, lastSettleSample = -1;
 
+    public static final double ARRIVAL_IN = 1.25;
+
     // A short flower path can stay busy while the chassis rests against the flower.
     public boolean settledFlower(long now, double distance, double speed, double turnDeg) {
         if (!(stage == Stage.FLOWER_IN || stage == Stage.FLOWER_BACK || stage == Stage.FLOWER_RETURN)
-                || !(distance <= .5 && speed < 2 && Math.abs(turnDeg) < 4)) {
+                || !(distance <= (stage == Stage.FLOWER_BACK ? .5 : ARRIVAL_IN) && speed < 2 && Math.abs(turnDeg) < 4)) {
             settledSince = -1;
             return false;
         }
@@ -44,7 +46,8 @@ public final class GardenTestSequence {
 
     public double ceiling(double target) {
         if (stage == Stage.FAR_SHOT && !open) return target + 20;
-        return stage == Stage.PRELOAD ? minimumTps + 40 : target + 30;
+        if (stage == Stage.PRELOAD) return minimumTps + (pulses == 3 ? 20 : 40);
+        return target + 30;
     }
 
     // A sustained unloaded signature on both passes is evidence of an empty pickup.
@@ -55,6 +58,15 @@ public final class GardenTestSequence {
     }
     private long lightSince = -1, lastSample = -1;
     private int lightSamples;
+    private long partialSince = -1;
+    private int partialSamples;
+
+    // The 18:25 three-ball pickup settled near 4.6 A with both rollers above 1300 TPS.
+    // Wait until the end of the dwell before committing to the one extra pass.
+    public boolean possiblePartial(long now) {
+        return partialSamples >= 4 && now - lastSample <= 150_000_000L
+                && lastSample - partialSince >= 200_000_000L;
+    }
 
     public static final boolean DEFAULT_RETRY_ENABLED = true;
     public GardenTestSequence(long now, boolean retryEnabled, double minimumTps) {
@@ -85,6 +97,16 @@ public final class GardenTestSequence {
         if (stage != Stage.COLLECT || now <= lastSample) return;
         boolean light = left > 0 && right > 0 && left + right < 3.5
                 && Double.isFinite(leftTps + rightTps) && leftTps > 500 && rightTps > 500;
+        boolean partial = left > 0 && right > 0 && left + right < 4.9
+                && Double.isFinite(leftTps + rightTps) && leftTps >= 1300 && rightTps >= 1300;
+        if (!partial || now - lastSample > 160_000_000L) {
+            partialSince = -1;
+            partialSamples = 0;
+        }
+        if (partial) {
+            if (partialSince < 0) partialSince = now;
+            partialSamples++;
+        }
         if (!light || now - lastSample > 160_000_000L) {
             lightSince = -1;
             lightSamples = 0;
@@ -292,14 +314,15 @@ public final class GardenTestSequence {
                     }
                     else if (stage == Stage.BACK_UP) enter(Stage.REENTER, now);
                     else {
-                        lightSamples = 0;
-                        lightSince = lastSample = -1;
+                        lightSamples = partialSamples = 0;
+                        lightSince = partialSince = lastSample = -1;
                         enter(Stage.COLLECT, now);
                     }
                 } else if (elapsed >= (stage == Stage.GARDEN ? 5 : 10)) stop("path timeout");
                 break;
             case COLLECT:
-                if (retryEnabled && !retried && elapsed >= .25 && lightLoad(now)) {
+                if (retryEnabled && !retried && ((elapsed >= .25 && lightLoad(now))
+                        || (elapsed >= .55 && possiblePartial(now)))) {
                     retried = true;
                     enter(Stage.BACK_UP, now);
                 } else if (elapsed >= (retried ? .30 : .55)) enter(Stage.CROSS, now);

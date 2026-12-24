@@ -88,7 +88,7 @@ public final class Red3TipNectar extends OpMode {
         preloadTrimTps = Math.max(-100, Math.min(0, preloadTrimTps + 20 * step));
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
         telemetry.addData("Preload G1 D-pad up/down", "%.0f TPS (%+d trim)", target, preloadTrimTps);
-        telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light load" : "Log only");
+        telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light or partial load" : "Log only");
         drive.localizer.update();
         aim(HOME);
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
@@ -114,7 +114,7 @@ public final class Red3TipNectar extends OpMode {
     }
 
     private static boolean near(Pose pose, Pose goal) {
-        return Math.hypot(pose.x() - goal.x(), pose.y() - goal.y()) <= 1.25
+        return Math.hypot(pose.x() - goal.x(), pose.y() - goal.y()) <= GardenTestSequence.ARRIVAL_IN
                 && Math.abs(Math.IEEEremainder(pose.heading() - goal.heading(), 2 * Math.PI)) <= Math.toRadians(4);
     }
 
@@ -140,8 +140,8 @@ public final class Red3TipNectar extends OpMode {
         double l = roller.leftTicksPerSecond(), r = roller.rightTicksPerSecond();
         long age = roller.currentSampleAgeMs();
         if (age >= 0 && age < 80) test.observe(now, left, right, l, r);
-        RobotLog.ii(test.loaderDown() ? "FlowerLoad" : "GardenLoad", "t=%.3f left=%.2f right=%.2f tps=%.0f/%.0f age=%d light=%b empty=%b",
-                getRuntime(), left, right, l, r, age, test.lightLoad(now), test.likelyEmpty(now));
+        RobotLog.ii(test.loaderDown() ? "FlowerLoad" : "GardenLoad", "t=%.3f left=%.2f right=%.2f tps=%.0f/%.0f age=%d light=%b partial=%b empty=%b",
+                getRuntime(), left, right, l, r, age, test.lightLoad(now), test.possiblePartial(now), test.likelyEmpty(now));
     }
 
     // The red table opening is behind the chassis at the end of the approach.
@@ -293,6 +293,10 @@ public final class Red3TipNectar extends OpMode {
         boolean flowerShot = stage == Stage.FLOWER_SHOT || stage == Stage.FLOWER_CLEAR;
         if (stage == Stage.FLOWER_SHOT && before != stage) target = 0;
         double wheelCommand = preload || far || flowerShot ? target : 0;
+        // Stop commanding full spin-up once the third preload has passed.
+        if (stage == Stage.PRELOAD && test.pulses() == 3 && speed >= test.feedFloor()) {
+            wheelCommand = Math.min(wheelCommand, test.ceiling(target));
+        }
         // Avoid waiting indefinitely above the entry band while commanding spin-up.
         if (wheelCommand > 0 && !test.open() && speed > test.ceiling(target)
                 && (stage == Stage.PRELOAD || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT)) {

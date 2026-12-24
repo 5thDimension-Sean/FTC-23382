@@ -15,9 +15,9 @@ public class CheckGardenTest {
         for (int trial = 0; trial < 5; trial++) {
             GardenTestSequence s = new GardenTestSequence(0, false, 1400);
             int t = 0;
-            while (s.stage() != FAR_SHOT && t < 5000) tick(s, t+=10, 1440, true);
+            while (s.stage() != FAR_SHOT && t < 5000) tick(s, t+=10, 1420, true);
             require(s.stage() == FAR_SHOT);
-            while (s.pulses() < 2 && t < 8000) tick(s, t+=10, 1440, true);
+            while (s.pulses() < 2 && t < 8000) tick(s, t+=10, 1420, true);
             require(s.pulses() == 2 && !s.open());
             long fault = (t+10)*1000000L;
             s.update(fault, trial == 4, false, 1445, 1200, false, true);
@@ -81,7 +81,7 @@ public class CheckGardenTest {
         for (int trial = 0; trial < 3; trial++) {
             GardenTestSequence s = new GardenTestSequence(0, false, 1400);
             int t = 0;
-            while (s.stage() != FAR_SHOT && t < 5000) tick(s, t+=10, 1440, true);
+            while (s.stage() != FAR_SHOT && t < 5000) tick(s, t+=10, 1420, true);
             require(s.stage() == FAR_SHOT);
             for (int ms = 10; ms <= 10000 && s.stage() == FAR_SHOT; ms += 10) {
                 // First opening at 1440. Lose aim, then prohibit the logged 1500 TPS restart.
@@ -123,7 +123,7 @@ public class CheckGardenTest {
                 boolean loaded = trial == 1 && pickup.stage() == FLOWER_FINISH;
                 if (trial != 2) pickup.observe(t*1000000L, loaded ? 1.9 : .75, loaded ? 1.9 : .78,
                         loaded ? 1400 : 1960, loaded ? 1400 : 1960);
-                tick(pickup,t,1440,true);
+                tick(pickup,t,1420,true);
             }
             if (trial == 0) require(pickup.stage() == STOPPED && pickup.reason().contains("likely empty"));
             else require(pickup.stage() == FLOWER_SHOT);
@@ -148,6 +148,8 @@ public class CheckGardenTest {
         require(replay.open());
         tick(replay, 3191, 1300, false);
         tick(replay, 3311, 1380, false);
+        require(!replay.open() && replay.pulses() == 3);
+        tick(replay, 3350, 1440, false);
         require(!replay.open() && replay.pulses() == 3);
         tick(replay, 3400, 1420, false);
         require(replay.open());
@@ -206,7 +208,7 @@ public class CheckGardenTest {
             for (int pass = 0; pass < 2; pass++) {
                 for (int i = 0; i <= 720; i += 80) {
                     if (scenario == 4 && i >= 560) continue;
-                    g.observe((t+i)*1000000L, scenario == 2 ? 3 : 1, scenario == 5 ? Double.NaN : 1,
+                    g.observe((t+i)*1000000L, scenario == 2 ? 4 : 1, scenario == 5 ? Double.NaN : 1,
                             scenario == 3 ? 0 : 1400, 1400);
                 }
                 tick(g, t+750, 0, false);
@@ -222,9 +224,24 @@ public class CheckGardenTest {
                 require(g.stage() == COLLECT);
             }
         }
+        GardenTestSequence partial = new GardenTestSequence(0, true, 1400);
+        int start = 0;
+        while (partial.stage() != GARDEN && start < 4000) tick(partial, start+=10, 1420, false);
+        tick(partial, start, 0, true);
+        double[][] gardenLog = {{72,2.89,1.80,1340,1520},{134,1.79,1.55,1600,1500},
+                {194,1.29,2.09,1660,1460},{256,2.13,1.68,1440,1540},{314,2.35,2.15,1400,1460},
+                {373,2.80,1.73,1360,1560},{430,2.52,2.23,1440,1360},{491,2.68,1.90,1340,1480},
+                {552,2.24,2.34,1460,1360}};
+        for (double[] r : gardenLog) {
+            int time = start + (int)r[0];
+            partial.observe(time*1000000L, r[1], r[2], r[3], r[4]);
+            tick(partial, time, 0, false);
+            if (r[0] < 550) require(partial.stage() == COLLECT);
+        }
+        require(partial.stage() == BACK_UP);
         GardenTestSequence quick = new GardenTestSequence(0, true, 1400);
         int at = 0;
-        while (quick.stage() != GARDEN && at < 4000) tick(quick, at+=10, 1440, false);
+        while (quick.stage() != GARDEN && at < 4000) tick(quick, at+=10, 1420, false);
         tick(quick, at+=10, 0, true);
         for (int dt = 0; dt <= 220; dt += 55)
             quick.observe((at+dt)*1000000L, 1.25, 1.29, 1600, 1600);
@@ -242,7 +259,7 @@ public class CheckGardenTest {
             int t = 0;
             for (; t < 8000 && flower.stage() != FAR_CLEAR; t += 10) {
                 flower.crossingPosition(73.65, 7, 122);
-                tick(flower, t, 1440, true);
+                tick(flower, t, 1420, true);
                 if (flower.stage() == FAR_SHOT) require(flower.loaderDown());
             }
             require(flower.stage() == FAR_CLEAR);
@@ -314,10 +331,10 @@ public class CheckGardenTest {
             long end = (t+9000)*1000000L;
             require(!s.settledFlower(end-200000000L, .28, 3, 0));
             require(!s.settledFlower(end-180000000L, .28, 0, 5));
-            require(!s.settledFlower(end-150000000L, .6, 0, 0));
-            require(!s.settledFlower(end-120000000L, .28, .01, .1));
-            require(!s.settledFlower(end-60000000L, .28, .01, .1));
-            tick(s, t+9000, 0, s.settledFlower(end, .28, .01, .1));
+            require(!s.settledFlower(end-150000000L, 1.26, 0, 0));
+            require(!s.settledFlower(end-120000000L, .94, .01, .1));
+            require(!s.settledFlower(end-60000000L, .94, .01, .1));
+            tick(s, t+9000, 0, s.settledFlower(end, .94, .01, .1));
             require(s.stage() == FLOWER_COLLECT && s.loaderDown());
             require(!s.open());
             tick(s, t+10499, 1420, true);
