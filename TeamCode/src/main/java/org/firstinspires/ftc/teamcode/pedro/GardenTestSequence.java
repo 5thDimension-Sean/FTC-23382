@@ -80,17 +80,19 @@ public final class GardenTestSequence {
     // Aim for the bottom of the final pair's window once recovered. Keep the same
     // command during clearance so the last ball doesn't see a fresh spin-up.
     public double wheelCommand(double target, double speed) {
-        if (target <= 0) return 0;
+        if (!Double.isFinite(target) || target <= 0) return 0;
         if (lastPair() && (speed >= feedFloor() || open || pulses == 4)) return feedFloor();
         if (!open && speed > ceiling(target)
                 && (stage == Stage.PRELOAD || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT))
             return feedFloor();
+        // Keep the range-based request inside the permitted band at either end of the route.
+        if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT)
+            return Math.max(feedFloor(), Math.min(target, ceiling(target)));
         return target;
     }
 
     public double ceiling(double target) {
-        if (lastPair()) return feedFloor() + 20;
-        if (stage == Stage.FAR_SHOT && !open) return target + 20;
+        if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT || lastPair()) return feedFloor() + 20;
         if (stage == Stage.PRELOAD) return minimumTps + 40;
         return target + 30;
     }
@@ -168,7 +170,8 @@ public final class GardenTestSequence {
                 && lastSample - lightSince >= 200_000_000L;
     }
     public double feedFloor() {
-        if (stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR) return minimumTps + 20;
+        if (stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR
+                || stage == Stage.FLOWER_SHOT || stage == Stage.FLOWER_CLEAR) return minimumTps + 40;
         return minimumTps;
     }
 
@@ -198,6 +201,11 @@ public final class GardenTestSequence {
     }
 
     public static double gardenShotTps(double range, double x, double y) {
+        double base = farTps(range, x, y);
+        return base > 0 ? base + 40 : 0;
+    }
+
+    public static double flowerShotTps(double range, double x, double y) {
         double base = farTps(range, x, y);
         return base > 0 ? base + 20 : 0;
     }
@@ -316,7 +324,7 @@ public final class GardenTestSequence {
                     return;
                 }
                 double floor = feedFloor();
-                if (!open && (stage != Stage.FLOWER_SHOT || pulses == 0) && measured < floor) {
+                if (!open && measured < floor) {
                     status = pulses == 0 ? "below feed speed" : "recovery below feed speed";
                     return;
                 }

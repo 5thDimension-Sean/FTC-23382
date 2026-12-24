@@ -164,7 +164,7 @@ public final class Red3TipNectar extends OpMode {
         double error = Math.IEEEremainder(angle - gun.commandedAngleDegrees(), 360);
         target = test.stage() == Stage.FAR_SHOT
                 ? GardenTestSequence.gardenShotTps(range, pose.x(), pose.y())
-                : GardenTestSequence.farTps(range, pose.x(), pose.y());
+                : GardenTestSequence.flowerShotTps(range, pose.x(), pose.y());
         boolean flowerVolley = test.stage() == Stage.FLOWER_SHOT;
         boolean onTarget = near(pose, flowerVolley ? flower.endPose() : cross.endPose())
                 && still && Math.abs(error) <= 1;
