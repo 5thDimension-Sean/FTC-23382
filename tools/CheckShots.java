@@ -106,6 +106,24 @@ public class CheckShots {
     }
 
     private static void checkFireMode() {
+        for (double x : new double[]{0, 24, 120, 144}) {
+            for (double y : new double[]{0, 24, 120, 144}) {
+                PairBlocker corner = new PairBlocker();
+                if (!corner.select(48, PairBlocker.inCorner(x, y), false, 0)
+                        || !corner.select(82, false, false, 1)
+                        || corner.select(80, false, false, 2))
+                    throw new AssertionError("Corner or exit at " + x + "," + y);
+                corner.cycleMode();
+                if (corner.select(48, true, false, 3)) throw new AssertionError("Manual rapid");
+            }
+        }
+        for (double outside : new double[]{-1, 24.01, 72, 119.99, 145, Double.NaN}) {
+            if (PairBlocker.inCorner(outside, 10) || PairBlocker.inCorner(130, outside))
+                throw new AssertionError("False corner");
+        }
+        PairBlocker transition = new PairBlocker();
+        if (!transition.select(60, true, true, 0) || transition.update(true, 1500, 1500, 0))
+            throw new AssertionError("Missing corner recovery");
         PairBlocker gate = new PairBlocker();
         long ms = 1_000_000L;
         if (gate.mode() != PairBlocker.Mode.AUTO || gate.select(82, false, 0)

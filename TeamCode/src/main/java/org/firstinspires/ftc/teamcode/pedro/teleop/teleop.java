@@ -550,10 +550,14 @@ public class teleop extends OpMode {
                 && Double.isFinite(velocity.omega) && (!calibrating || chassisStill());
         boolean movingTrial = hiveTrial() && !calibrating && Math.hypot(vx, vy) > 5;
         if (movingTrial) minFeedTps = shotTarget - FlywheelReadiness.MOVING_ENTRY_TPS;
+        Pose fieldPivot = poseReady && zoneKnown && confirmedFrame ? Constants.turretPivot(zonePose) : null;
+        boolean corner = fieldPivot != null && PairBlocker.inCorner(fieldPivot.x(), fieldPivot.y());
         boolean pairedFire = hiveTrial() && pairBlocker.select(
-                poseReady && confirmedFrame ? pivotDistance : Double.NaN, automaticBurst, now);
+                poseReady && confirmedFrame ? pivotDistance : Double.NaN, corner, automaticBurst, now);
         if (hiveTrial()) {
-            telemetry.addData("Fire mode", "%s / %s", pairBlocker.mode(), pairedFire ? "Paired" : "Rapid");
+            telemetry.addData("Fire mode", "%s / %s", pairBlocker.mode(),
+                    pairedFire && corner && pairBlocker.mode() == PairBlocker.Mode.AUTO
+                            ? "Paired (corner)" : pairedFire ? "Paired" : "Rapid");
         }
         boolean shooting = pairedFire
                 ? readiness.driverFeed(autoFeed && validTrial, shotTarget, flywheelVelocity, now, movingTrial)

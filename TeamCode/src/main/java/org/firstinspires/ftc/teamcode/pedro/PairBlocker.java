@@ -5,7 +5,7 @@ public final class PairBlocker {
     public enum Mode { AUTO, RAPID, PAIRED }
     private static final double RAPID_IN = 80;
     private static final double PAIRED_IN = 85;
-    private Mode mode = Mode.AUTO;
+    private Mode mode;
     private boolean paired;
     private static final long PULSE_NS = 100_000_000L;
     private static final long GAP_NS = 120_000_000L;
@@ -19,6 +19,13 @@ public final class PairBlocker {
     private long stableSince;
     private boolean stable;
 
+    public PairBlocker() { this(Mode.AUTO); }
+
+    public PairBlocker(Mode mode) {
+        this.mode = mode;
+        paired = mode == Mode.PAIRED;
+    }
+
     public String phase() { return phase.name(); }
 
     public Mode mode() { return mode; }
@@ -30,14 +37,24 @@ public final class PairBlocker {
         stable = false;
     }
 
-    // Only a confirmed pivot-to-Hive range can change Auto's last selection.
+    // Field coordinates of the turret pivot in inches. Unknown or off-field poses
+    // must never treat a standalone odometry origin as a corner.
+    public static boolean inCorner(double x, double y) {
+        return x >= 0 && x <= 144 && y >= 0 && y <= 144
+                && (x <= 24 || x >= 120) && (y <= 24 || y >= 120);
+    }
+
     public boolean select(double inches, boolean wasFeeding, long now) {
+        return select(inches, false, wasFeeding, now);
+    }
+
+    public boolean select(double inches, boolean corner, boolean wasFeeding, long now) {
         if (mode != Mode.AUTO || !Double.isFinite(inches) || inches <= 0) return paired;
-        if (inches <= RAPID_IN) {
+        if (!corner && inches <= RAPID_IN) {
             paired = false;
             phase = Phase.WAITING;
             stable = false;
-        } else if (!paired && inches >= PAIRED_IN) {
+        } else if (!paired && (corner || inches >= PAIRED_IN)) {
             paired = true;
             // Close an ongoing rapid stream and let the wheel recover before the first pair.
             phase = wasFeeding ? Phase.RECOVERY : Phase.WAITING;
