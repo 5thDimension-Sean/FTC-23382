@@ -8,6 +8,8 @@ public final class GardenTestSequence {
     private Stage stage = Stage.WAIT_PINPOINT;
     private long since;
     private long readySince = -1;
+    private long lostAt = -1;
+    public boolean recoveringPose() { return lostAt >= 0; }
     private boolean open;
     private int pulses;
     private String reason = "";
@@ -58,7 +60,7 @@ public final class GardenTestSequence {
 
     // Only this stationary approach uses the close-range extension below 36 in.
     public static double farTps(double range, double x, double y) {
-        if (!Double.isFinite(range) || range < 29 || range > 38 || !Double.isFinite(x + y)) return 0;
+        if (!Double.isFinite(range) || range < 29 || range > 39 || !Double.isFinite(x + y)) return 0;
         return Math.round(ShotTable.TRIAL_UNALIGNED.extendedSpeed(range)
                 + ShotTable.trialZoneAdjustment(true, x, y, false));
     }
@@ -87,9 +89,29 @@ public final class GardenTestSequence {
                        boolean pathDone, boolean atGoal) {
         double elapsed = (now - since) * 1e-9;
         if (stage == Stage.STOPPED) return;
+        // A stationary, closed gate can wait out a transient Pinpoint fault.
+        // Never continue a drive or an interrupted pulse on an uncertain pose.
+        boolean table = stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT;
         if (!localized && stage != Stage.WAIT_PINPOINT) {
-            stop("lost localization");
-            return;
+            if (!table || open || (pulses != 0 && pulses != 2)) {
+                stop("lost localization");
+                return;
+            }
+            if (lostAt < 0) lostAt = now;
+        }
+        if (recoveringPose()) {
+            if (now - lostAt >= 1_500_000_000L || elapsed >= 8) {
+                stop("localization recovery timeout");
+                return;
+            }
+            status = "reacquiring Pinpoint and table aim";
+            if (!localized || !shotAligned || !atGoal) {
+                readySince = -1;
+                return;
+            }
+            if (readySince < 0) readySince = now;
+            if (now - readySince < 600_000_000L) return;
+            lostAt = -1;
         }
         switch (stage) {
             case WAIT_PINPOINT:

@@ -52,25 +52,30 @@ public enum AutoPaths {
     }
 
     public Path[] audience3Tip() {
-        return audience3Tip(point(33, 7));
+        return audience3Tip(point(33, 7), 11, 46.5);
     }
 
-    Path[] audience3Tip(Pose home) {
+    Path[] nectar3Tip(Pose home) {
+        // Face -X into the garden, then +Y toward the flower (left is -X).
+        return audience3Tip(home, 10, 44);
+    }
+
+    private Path[] audience3Tip(Pose home, double gardenX, double flowerX) {
         return new Path[] {
             // Collect Garden Pollen
-            Paths.line(home, point(11, 7))
+            Paths.line(home, point(gardenX, 7))
                     .constant(angle(180)),
             // Shoot / TIP 1 Approach
-            Paths.curve(point(11, 7), point(26.86, 109.34), point(46.5, 122))
+            Paths.curve(point(gardenX, 7), point(26.86, 109.34), point(flowerX, 122))
                     .heading(Interpolator.piecewise()
                             .until(0.25078017503243644, easedTurn(180, 100))
                             .until(0.8022892565203693, easedTurn(100, 70))
                             .until(1, easedTurn(70, 90))),
             // Shoot / TIP 1 Intake
-            Paths.line(point(46.5, 122), point(46.5, 127))
+            Paths.line(point(flowerX, 122), point(flowerX, 127))
                     .tangent(),
             // Approach Center Garden
-            Paths.curve(point(46.5, 127), point(46.5, 105), point(31.22729692907141, 113.55167785234899), point(25, 72))
+            Paths.curve(point(flowerX, 127), point(flowerX, 105), point(31.22729692907141, 113.55167785234899), point(25, 72))
                     .heading(turn(90, 180)),
             // Collect Center Garden
             Paths.line(point(25, 72), point(11, 72))

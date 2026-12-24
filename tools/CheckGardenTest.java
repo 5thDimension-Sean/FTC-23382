@@ -1,4 +1,5 @@
 import org.firstinspires.ftc.teamcode.pedro.GardenTestSequence;
+import org.firstinspires.ftc.teamcode.pedro.NectarAim;
 import static org.firstinspires.ftc.teamcode.pedro.GardenTestSequence.Stage.*;
 
 public class CheckGardenTest {
@@ -10,7 +11,54 @@ public class CheckGardenTest {
         s.update(ms * 1000000L, true, true, 1570, speed, arrived, arrived);
     }
 
+    private static void checkTableRecovery() {
+        for (int trial = 0; trial < 4; trial++) {
+            GardenTestSequence s = new GardenTestSequence(0, false, 1400);
+            int t = 0;
+            while (s.stage() != FAR_SHOT && t < 5000) {
+                tick(s, t, 1450, true);
+                t += 10;
+            }
+            require(s.stage() == FAR_SHOT);
+            for (int dt = 0; dt <= 920; dt += 10) tick(s, t+dt, 1420, true);
+            require(s.pulses() == 2 && !s.open());
+            // The logged fault happened during recovery after the first pair.
+            long fault = (t+1100)*1000000L;
+            s.update(fault, false, false, 1420, 1340, false, true);
+            require(s.recoveringPose() && s.stage() == FAR_SHOT && !s.open());
+            if (trial != 0) {
+                s.update(fault+1500000000L, trial != 1, trial != 2, 1420, 1420, false, trial != 3);
+                require(s.stage() == STOPPED && !s.open());
+                continue;
+            }
+            for (int dt = 100; dt < 700; dt += 10) {
+                s.update(fault+dt*1000000L, true, true, 1420, 1420, false, true);
+                require(!s.open() && s.pulses() == 2);
+            }
+            s.update(fault+700000000L, true, true, 1420, 1380, false, true);
+            require(!s.open() && !s.recoveringPose());
+            for (int dt = 710; dt <= 1030; dt += 10)
+                s.update(fault+dt*1000000L, true, true, 1420, 1420, false, true);
+            require(s.stage() == FAR_CLEAR && s.pulses() == 4 && !s.open());
+        }
+        NectarAim a = new NectarAim();
+        require(!a.canSample(true, -157, 0));
+        require(!a.canSample(true, -157, 449000000L));
+        require(a.canSample(true, -157, 450000000L));
+        for (double frame : new double[]{1,1,2}) a.observe(frame, 3, 0, 0, -32, 500000000L);
+        require(a.trim() == 0);
+        a.observe(3, 3, 0, 0, -32, 550000000L);
+        require(a.trim() == 4 && !a.settled(699000000L) && a.settled(700000000L));
+        a.reset();
+        for (int i = 1; i <= 4; i++) a.observe(i, 8, 0, 0, -32, i);
+        require(a.trim() == 0);
+        for (int i = 5; i <= 7; i++) a.observe(i, -1, 0, 0, -32, i);
+        require(a.trim() < -1 && a.trim() > -2);
+        System.out.println("Table pose recovery, preserved pulse count and bounded tag trim passed");
+    }
+
     public static void main(String[] args) {
+        checkTableRecovery();
         // Replay the failed run. Four pulses must start the drive, but a real
         // obstruction must still stop it instead of launching the crossing path.
         GardenTestSequence stalled = new GardenTestSequence(0, true, 1400);
@@ -155,7 +203,7 @@ public class CheckGardenTest {
             require(s.stage() == FLOWER_FINISH && !s.open());
             tick(s, t+12750, 1420, true);
             require(s.stage() == FLOWER_SHOT && !s.open() && s.pulses() == 0);
-            double flowerTps = GardenTestSequence.farTps(36.58, 46.5, 127);
+            double flowerTps = GardenTestSequence.farTps(37.42, 44, 127);
             require(flowerTps >= 1400);
             int flowerOpens = 0, closedAt = 0;
             for (int dt = 0; dt < 4000; dt += step) {
