@@ -182,6 +182,13 @@ public class CheckShots {
         guard.observeHeading(Math.PI);
         check(Math.PI, guard.zoneHeading(Double.NaN));
         check(0, guard.zoneHeading(0));
+        check(-2, ShotTable.redNectarTrimDegrees(129.1, 136.9, false, false));
+        check(-1, ShotTable.redNectarTrimDegrees(123, 130, false, false));
+        check(0, ShotTable.redNectarTrimDegrees(120, 135, false, false));
+        check(0, ShotTable.redNectarTrimDegrees(134, 119, false, false));
+        check(0, ShotTable.redNectarTrimDegrees(130, 135, true, false));
+        check(0, ShotTable.redNectarTrimDegrees(130, 135, false, true));
+        check(0, ShotTable.redNectarTrimDegrees(Double.NaN, 135, false, false));
         check(-6, ShotTable.trialAimShift(130, 135, 84.5));
         if (guard.turretReady(189, -169, false, 0) || guard.turretReady(-169, -164, true, 40*ms)
                 || guard.turretReady(-164, -164, true, 749*ms) || !guard.turretReady(-164, -164, true, 750*ms))

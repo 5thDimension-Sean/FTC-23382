@@ -56,6 +56,12 @@ public final class ShotTable {
     }
 
     // Positive field X is right on the audience-side field diagram.
+    // Positive trim turns left. Fade in over the first six inches of the top-right tile.
+    public static double redNectarTrimDegrees(double x, double y, boolean blue, boolean audience) {
+        if (blue || audience || !Double.isFinite(x) || !Double.isFinite(y)) return 0;
+        return -2.0 * smoothStep((Math.min(x, y) - 120) / 6);
+    }
+
     public static double trialAimShift(double robotX, double robotY, double openingX) {
         if (!Double.isFinite(robotX) || !Double.isFinite(robotY) || !Double.isFinite(openingX)) return 0;
         double side = 2 * smoothStep((openingX - robotX + 6) / 12) - 1;

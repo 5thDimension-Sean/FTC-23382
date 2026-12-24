@@ -603,6 +603,10 @@ public class teleop extends OpMode {
         double shotTarget = stageBurst ? readiness.burstTarget(nominal, flywheelVelocity) : nominal;
         double flywheelTarget = intakeRunning || outtakeRunning ? shotTarget : 0;
         double minFeedTps = FlywheelReadiness.minimum(shotTarget);
+        double cornerTrim = trial != null && zoneKnown && tracking && !calibrating && !holdTurret
+                ? ShotTable.redNectarTrimDegrees(zoneX, zoneY, targetBlue, audienceSide) : 0;
+        double aimTrim = turretTrimDegrees + cornerTrim;
+        if (cornerTrim != 0) telemetry.addData("Red Nectar correction", "%+.1f deg", cornerTrim);
         double previousAngle = turret.commandedAngleDegrees();
         // Manual controls and the driver-requested pose reset take priority.
         if (turretCenteredMode) {
@@ -622,7 +626,7 @@ public class teleop extends OpMode {
                 // Keep the camera straight ahead while the driver faces the selected tag row.
                 turret.setTurretAngleDegrees(0);
             } else if (poseReady && Double.isFinite(velocity.omega)) {
-                turret.aimTeleOp(pivot, cell, turretTrimDegrees, velocity.omega, still, telemetry);
+                turret.aimTeleOp(pivot, cell, aimTrim, velocity.omega, still, telemetry);
             }
         }
         boolean turretReady = guard.turretReady(previousAngle, turret.commandedAngleDegrees(), still, now);
@@ -672,7 +676,7 @@ public class teleop extends OpMode {
                     double aimY = seen.point.y() + cell.y() - row.y() - pivot.y();
                     if (Math.hypot(aimX, aimY) > 1) {
                         aimError = Math.IEEEremainder(Math.toDegrees(Math.atan2(aimY, aimX) - pivot.heading())
-                                + turretTrimDegrees - turret.commandedAngleDegrees(), 360);
+                                + aimTrim - turret.commandedAngleDegrees(), 360);
                     }
                 }
             }
@@ -823,7 +827,7 @@ public class teleop extends OpMode {
             RobotLog.ii("HiveDrive", "mode=%s status=%s heading=%.1f yaw=%.1f turret=%.1f target=%.0f actual=%.0f open=%b manual=%b vx=%.1f vy=%.1f range=%.1f lead=%.2f enabled=%b amps=%.2f "
                     + "volts=%.2f fresh=%b setpoint=%.0f intakeCmd=%.0f intakeL=%.0f intakeR=%.0f "
                     + "intakeLAmps=%.2f intakeRAmps=%.2f intakeAmpsAgeMs=%d stack=%b "
-                    + "cell=%d source=%s aligned=%b intercept=%b effective=%.2f kp=%.1f aimShiftX=%.1f zoneKnown=%b zoneX=%.1f zoneY=%.1f tags=%s confirmed=%b nominal=%.0f frozen=%b rejected=%d poseFaults=%d turretReady=%b state=%s",
+                    + "cell=%d source=%s aligned=%b intercept=%b effective=%.2f kp=%.1f aimShiftX=%.1f cornerTrim=%.2f zoneKnown=%b zoneX=%.1f zoneY=%.1f tags=%s confirmed=%b nominal=%.0f frozen=%b rejected=%d poseFaults=%d turretReady=%b state=%s",
                     turretMode, pinpoint.getDeviceStatus(), Math.toDegrees(fieldPose.heading()),
                     Math.toDegrees(velocity.omega), turret.commandedAngleDegrees(),
                     flywheelTarget, flywheelVelocity, blockerOpen, manualBlockerOpen, vx, vy, distance,
@@ -833,7 +837,7 @@ public class teleop extends OpMode {
                     intake.leftCurrentAmps(), intake.rightCurrentAmps(), intake.currentSampleAgeMs(),
                     sequence.stacked(), targetIndex, fieldPoseKnown ? "field" : tape ? "tape"
                             : confirmedFrame ? "tags" : "none", referenced, trial != null, effectiveRange,
-                    hiveTrial() ? Constants.TRIAL_FLYWHEEL_KP : Constants.TELEOP_FLYWHEEL_KP, trialShift, zoneKnown, zoneKnown ? zoneX : Double.NaN, zoneKnown ? zoneY : Double.NaN, turret.tagState(), turret.tagConfirmed(), nominal, frozen, guard.rejected(), guard.faults(), turretReady, feedStatus);
+                    hiveTrial() ? Constants.TRIAL_FLYWHEEL_KP : Constants.TELEOP_FLYWHEEL_KP, trialShift, cornerTrim, zoneKnown, zoneKnown ? zoneX : Double.NaN, zoneKnown ? zoneY : Double.NaN, turret.tagState(), turret.tagConfirmed(), nominal, frozen, guard.rejected(), guard.faults(), turretReady, feedStatus);
         }
         if (intakeRunning && intake.currentSampleAgeMs() <= 100
                 && intake.targetTicksPerSecond() >= 1300
