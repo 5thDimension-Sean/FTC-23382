@@ -36,7 +36,7 @@ public final class Red3TipNectar extends OpMode {
     private boolean initialized, stopped;
     private double target;
     private final NectarAim tableAim = new NectarAim();
-    private boolean wasReady;
+    private boolean wasReady, testingLoader;
 
     @Override public void init() {
         Constants.selectedTeam = Constants.colorRight;
@@ -68,9 +68,9 @@ public final class Red3TipNectar extends OpMode {
         Pose pickup = garden.endPose();
         Pose retreat = new Pose(pickup.x() + 4, pickup.y(), Math.PI);
         backUp = Paths.line(pickup, retreat).constant(Math.PI)
-                .with(Constants.foresightConfig.maxPathSpeed.at(.50));
+                .with(Constants.foresightConfig.maxPathSpeed.at(.30));
         reenter = Paths.line(retreat, pickup).constant(Math.PI)
-                .with(Constants.foresightConfig.maxPathSpeed.at(.50));
+                .with(Constants.foresightConfig.maxPathSpeed.at(.22));
         retryEnabled = GardenTestSequence.DEFAULT_RETRY_ENABLED;
     }
 
@@ -86,14 +86,22 @@ public final class Red3TipNectar extends OpMode {
         preloadTrimTps = Math.max(-100, Math.min(0, preloadTrimTps + 20 * step));
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
         telemetry.addData("Preload G1 D-pad up/down", "%.0f TPS (%+d trim)", target, preloadTrimTps);
-        telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 50% on light load" : "Log only");
+        telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light load" : "Log only");
         drive.localizer.update();
         aim(HOME);
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         telemetry.addData("Red corner start", HOME);
-        telemetry.addData("Chain loader start", "%.4f", matchLoader.position());
+        if (gamepad1.x != testingLoader) {
+            testingLoader = gamepad1.x;
+            if (testingLoader) matchLoader.down();
+            else matchLoader.stow();
+            RobotLog.ii("Red3Test", "INIT loader command=%.4f port=%d pwm=%b",
+                    matchLoader.position(), matchLoader.port(), matchLoader.pwmEnabled());
+        }
+        telemetry.addData("Loader test: hold G1 X down, release to stow", "command %.4f / port %d",
+                matchLoader.position(), matchLoader.port());
         telemetry.addData("Pose", drive.pose());
-        telemetry.addLine("2+2 > garden 65% to 30% > rapid fire > flower retry > 2+2");
+        telemetry.addLine("2+2 > garden 40% to 22% > 2+2 > flower retry > 2+2");
     }
 
     @Override public void start() {
@@ -296,9 +304,9 @@ public final class Red3TipNectar extends OpMode {
             long now = System.nanoTime();
             if (now >= nextShotLog || wasOpen != test.open() || stage != before) {
                 nextShotLog = now + 100_000_000L;
-                RobotLog.ii("Red3Test", "t=%.3f stage=%s actual=%.0f target=%.0f setpoint=%.0f minimum=%.0f aligned=%b open=%b pulses=%d rapidOpen=%.3f check=%s",
+                RobotLog.ii("Red3Test", "t=%.3f stage=%s actual=%.0f target=%.0f setpoint=%.0f minimum=%.0f aligned=%b open=%b pulses=%d check=%s",
                         getRuntime(), stage, speed, target, gun.flywheelSetpointTps(),
-                        test.feedFloor(), aligned, test.open(), test.pulses(), test.rapidSeconds(), test.status());
+                        test.feedFloor(), aligned, test.open(), test.pulses(), test.status());
             }
         }
         if (test.intakeRunning()) roller.setPowerGradual(1);
@@ -312,7 +320,7 @@ public final class Red3TipNectar extends OpMode {
         telemetry.addData("Pose", pose);
         if (flowerShot) telemetry.addData("Flower pulses", "%d/4", test.pulses());
         else if (test.loaderDown()) telemetry.addData("Flower feed", "Collecting, blocker closed");
-        else if (far) telemetry.addData("Garden rapid fire", "%.2f / 1.60 s open", test.rapidSeconds());
+        else if (far) telemetry.addData("Garden pulses", "%d/4 (2+2)", test.pulses());
         else telemetry.addData("Preload pulses", "%d/4", test.pulses());
         telemetry.addData("Flywheel actual / target TPS", "%.0f / %.0f", speed, wheelCommand);
     }

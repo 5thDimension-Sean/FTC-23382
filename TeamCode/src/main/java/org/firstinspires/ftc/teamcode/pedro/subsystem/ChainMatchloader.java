@@ -18,6 +18,7 @@ public final class ChainMatchloader {
         move(START);
     }
 
+    public void stow() { move(START); }
     public void drive() { move(DRIVE); }
     public void down() {
         move(DOWN);

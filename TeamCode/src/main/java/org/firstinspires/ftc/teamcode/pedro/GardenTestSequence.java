@@ -18,8 +18,7 @@ public final class GardenTestSequence {
 
     private final boolean retryEnabled;
     private boolean retried;
-    private long rapidLast, rapidOpenNs;
-    private long settledSince = -1, lastSettleSample = -1, highSince = -1;
+    private long settledSince = -1, lastSettleSample = -1;
 
     // A short flower path can stay busy while the chassis rests against the flower.
     public boolean settledFlower(long now, double distance, double speed, double turnDeg) {
@@ -38,17 +37,15 @@ public final class GardenTestSequence {
 
     // Keep breakaway power, easing down before the rollers contact the garden.
     public static double gardenSpeed(double remaining) {
-        if (!Double.isFinite(remaining)) return .30;
-        double u = Math.max(0, Math.min(1, (remaining - 5) / 12));
-        return .30 + .35 * u * u * (3 - 2 * u);
+        if (!Double.isFinite(remaining)) return .22;
+        double u = Math.max(0, Math.min(1, (remaining - 12) / 10));
+        return .22 + .18 * u * u * (3 - 2 * u);
     }
 
     public double ceiling(double target) {
         if (stage == Stage.FAR_SHOT && !open) return target + 20;
         return stage == Stage.PRELOAD ? minimumTps + 40 : target + 30;
     }
-
-    public double rapidSeconds() { return rapidOpenNs * 1e-9; }
 
     // A sustained unloaded signature on both passes is evidence of an empty pickup.
     // Unknown or stale readings are not evidence of an empty flower.
@@ -114,7 +111,7 @@ public final class GardenTestSequence {
 
     // Deploy while approaching, independently of the tighter final pose tolerance.
     public void approachFlower(double remaining, double lateralError, double headingErrorDeg) {
-        if (stage == Stage.FLOWER_IN && remaining >= 0 && remaining <= 3.5
+        if (stage == Stage.FLOWER_IN && remaining >= 0 && remaining <= 4.5
                 && Math.abs(lateralError) <= 1.25 && Math.abs(headingErrorDeg) <= 4) deployed = true;
     }
 
@@ -140,7 +137,7 @@ public final class GardenTestSequence {
 
     private long aimDwellNs() {
         // Reopening already requires fresh, settled red-tag observations in aimFar.
-        return stage == Stage.FAR_SHOT && rapidOpenNs > 0 ? 150_000_000L : 600_000_000L;
+        return stage == Stage.FAR_SHOT && pulses > 0 ? 150_000_000L : 600_000_000L;
     }
 
     private void enter(Stage next, long now) {
@@ -155,7 +152,7 @@ public final class GardenTestSequence {
             pulses = 0;
             readySince = -1;
         }
-        settledSince = highSince = -1;
+        settledSince = -1;
         stage = next;
         status = next.name();
         since = now;
@@ -172,16 +169,6 @@ public final class GardenTestSequence {
                        boolean pathDone, boolean atGoal) {
         double elapsed = (now - since) * 1e-9;
         if (stage == Stage.STOPPED) return;
-        if (stage == Stage.FAR_SHOT) {
-            if (open) rapidOpenNs += now - rapidLast;
-            rapidLast = now;
-            if (open && (!shotAligned || !localized || !atGoal)) {
-                open = false;
-                highSince = -1;
-                lostAt = now;
-                readySince = -1;
-            }
-        }
         // A stationary, closed gate can wait out a transient Pinpoint fault.
         // Never continue a drive or an interrupted pulse on an uncertain pose.
         boolean table = stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT;
@@ -197,9 +184,9 @@ public final class GardenTestSequence {
             lostAt = now;
             readySince = -1;
         }
-        // Keep the original acquisition deadline. Allow a started stream to finish
+        // Keep the original acquisition deadline. Allow a started pair sequence to finish
         // after interruptions, still subject to the pose and whole-auto deadlines.
-        double shotLimit = stage == Stage.FAR_SHOT && rapidOpenNs > 0 ? 10 : 8;
+        double shotLimit = stage == Stage.FAR_SHOT && pulses > 0 ? 10 : 8;
         if (recoveringPose()) {
             if (now - lostAt >= 2_500_000_000L || elapsed >= shotLimit) {
                 stop("pose or table aim recovery timeout");
@@ -224,7 +211,7 @@ public final class GardenTestSequence {
                     stop("lost flower alignment");
                     return;
                 }
-                // Share the readiness checks before selecting the firing mode.
+                // All three volleys use the autonomous pair gate.
             case FAR_SHOT:
             case PRELOAD:
                 if (elapsed >= shotLimit) {
@@ -247,23 +234,6 @@ public final class GardenTestSequence {
                     status = "table aim settling";
                     return;
                 }
-                if (stage == Stage.FAR_SHOT) {
-                    // Count only actual open time. There is no ball counter or pair pause.
-                    if (rapidOpenNs >= 1_600_000_000L) {
-                        open = false;
-                        enter(Stage.FAR_CLEAR, now);
-                    } else {
-                        // Filter small speed spikes only during an active stream.
-                        boolean above = measured > ceiling(target);
-                        if (!above || !open) highSince = -1;
-                        else if (highSince < 0) highSince = now;
-                        boolean high = above && (!open || measured >= target + 60
-                                || now - highSince >= 100_000_000L);
-                        open = !high && measured >= (open ? feedFloor() - 60 : feedFloor());
-                        status = high ? "rapid overspeed" : open ? "garden rapid fire" : "rapid spin-up";
-                    }
-                    return;
-                }
                 // Do not extend a pulse already in progress.
                 if (!open && measured > ceiling(target)) {
                     status = "above feed speed";
@@ -278,7 +248,8 @@ public final class GardenTestSequence {
                 status = gate.phase();
                 if (pulses == 2 && !next && measured < floor) status = "recovery below feed speed";
                 if (open && !next && ++pulses == 4) {
-                    enter(stage == Stage.FLOWER_SHOT ? Stage.FLOWER_CLEAR : Stage.CLEAR_SHOT, now);
+                    enter(stage == Stage.FLOWER_SHOT ? Stage.FLOWER_CLEAR
+                            : stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.CLEAR_SHOT, now);
                 }
                 open = next;
                 break;
