@@ -55,7 +55,7 @@ public final class Red3TipNectar extends OpMode {
         Path[] route = AutoPaths.RED.nectar3Tip(HOME);
         // Pedro 3.0.2 limits acceleration from measured speed each loop. At rest
         // that can repeatedly request less than breakaway power. Cap speed instead.
-        garden = route[0].with(Constants.foresightConfig.maxPathSpeed.at(.55));
+        garden = route[0].with(Constants.foresightConfig.maxPathSpeed.at(.60));
         cross = route[1].with(Constants.foresightConfig.maxPathSpeed.at(.80));
         flower = route[2].with(Constants.foresightConfig.maxPathSpeed.at(.20));
         Pose tip = flower.endPose();
@@ -92,7 +92,7 @@ public final class Red3TipNectar extends OpMode {
         telemetry.addData("Red corner start", HOME);
         telemetry.addData("Chain loader start", "%.4f", matchLoader.position());
         telemetry.addData("Pose", drive.pose());
-        telemetry.addLine("4 preload pulses > garden 55% > far shots > flower > back 3 in > return > 2+2 > STOP down");
+        telemetry.addLine("4 preload pulses > garden 60% > far shots > flower > back 3 in > return > 2+2 > STOP down");
     }
 
     @Override public void start() {
@@ -139,20 +139,15 @@ public final class Red3TipNectar extends OpMode {
         Pose pivot = Constants.turretPivot(pose);
         Pose cell = Constants.hiveCellTarget(false, false);
         double range = Math.hypot(cell.x() - pivot.x(), cell.y() - pivot.y());
-        Pose goal = new Pose(cell.x() + ShotTable.trialAimShift(pose.x(), pose.y(), cell.x()), cell.y());
+        Pose goal = cell;
         gun.selectAudience(pose, telemetry, false, Constants.colorRight, now);
         boolean upright = gun.tagConfirmed() && gun.isHiveCellUpright(false) && !gun.isHiveCellTipped(false);
         Velocity v = drive.velocity();
         boolean still = Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4);
         // Sample before issuing a new servo command. The lens turns with the turret.
-        if (!test.open() && (test.pulses() == 0 || test.recoveringPose())
-                && tableAim.canSample(still && upright, gun.commandedAngleDegrees(), now)) {
-            turret.HiveAimObservation seen = gun.observeHiveAimPoint(pose);
-            if (seen != null && !seen.audienceSide) {
-                Pose row = Constants.uprightTagRow(false, false);
-                tableAim.observe(seen.timestamp, seen.point.x() - row.x(), seen.point.y() - row.y(),
-                        goal.x() - pivot.x(), goal.y() - pivot.y(), now);
-            }
+        boolean acquiring = (test.pulses() == 0 && !test.open()) || test.recoveringPose();
+        if (acquiring && tableAim.canSample(still && upright, gun.commandedAngleDegrees(), now)) {
+            gun.observeRedTable(tableAim, pivot, goal, now);
         }
         double bearing = Math.atan2(goal.y() - pivot.y(), goal.x() - pivot.x());
         double angle = Math.toDegrees(Math.IEEEremainder(bearing - pivot.heading(), 2 * Math.PI)) + tableAim.trim();
@@ -160,13 +155,14 @@ public final class Red3TipNectar extends OpMode {
         aimField.update(pose, pivot, goal, upright);
         double error = Math.IEEEremainder(angle - gun.commandedAngleDegrees(), 360);
         target = GardenTestSequence.farTps(range, pose.x(), pose.y());
-        boolean aligned = near(pose, test.loaderDown() ? flower.endPose() : cross.endPose()) && still && upright && tableAim.settled(now) && Math.abs(error) <= 1;
+        boolean aligned = near(pose, test.loaderDown() ? flower.endPose() : cross.endPose()) && still && upright && (!acquiring || tableAim.settled(now)) && Math.abs(error) <= 1;
         telemetry.addData("Table shot", "%.2f in / %+.1f deg / %.0f TPS", range, angle, target);
+        telemetry.addData("Red tag error / trim", "%.1f / %+.1f deg", tableAim.residual(), tableAim.trim());
         telemetry.addData("Table aim", "upright=%b still=%b command error=%.1f", upright, still, error);
         if (now >= nextAimLog) {
             nextAimLog = now + 100_000_000L;
-            RobotLog.ii("Red3Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d",
-                    pose, range, angle, gun.commandedAngleDegrees(), tableAim.trim(), gun.getFlywheelVelocity(), target, upright, still, test.pulses());
+            RobotLog.ii("Red3Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f tagError=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d",
+                    pose, range, angle, gun.commandedAngleDegrees(), tableAim.trim(), tableAim.residual(), gun.getFlywheelVelocity(), target, upright, still, test.pulses());
         }
         return aligned;
     }
@@ -206,8 +202,9 @@ public final class Red3TipNectar extends OpMode {
         if (before == Stage.WAIT_PINPOINT) aligned &= Math.hypot(pose.x()-HOME.x(), pose.y()-HOME.y()) <= 1.25;
         if (before == Stage.PRELOAD && ready) target = Constants.flywheelTargetTps(pose) + preloadTrimTps;
         boolean wasOpen = test.open();
+        boolean wasDown = test.loaderDown();
         Path goalPath = path;
-        if (before == Stage.FAR_SHOT || before == Stage.FAR_CLEAR || before == Stage.FLOWER_LOWER) goalPath = cross;
+        if (before == Stage.FAR_SHOT || before == Stage.FAR_CLEAR) goalPath = cross;
         if (before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH
                 || before == Stage.FLOWER_SHOT) goalPath = flower;
         test.update(System.nanoTime(), ready, aligned, target, speed,
@@ -220,9 +217,13 @@ public final class Red3TipNectar extends OpMode {
             telemetry.addData("Stopped", test.reason());
             return;
         }
+        if (!wasDown && test.loaderDown()) {
+            matchLoader.down();
+            RobotLog.ii("Red3Test", "loader down pose=%s remaining=%.2f", pose,
+                    Math.hypot(pose.x()-flower.endPose().x(), pose.y()-flower.endPose().y()));
+        }
         if (stage != before) {
             if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT) tableAim.reset();
-            if (stage == Stage.FLOWER_LOWER) matchLoader.down();
             if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_COLLECT
                     || stage == Stage.FLOWER_FINISH) {
                 drive.stop();
@@ -253,7 +254,7 @@ public final class Red3TipNectar extends OpMode {
             }
         }
         if (test.recoveringPose()) roller.stop();
-        else if (preload || far || test.loaderDown() || stage == Stage.GARDEN || stage == Stage.COLLECT
+        else if (preload || far || stage == Stage.FLOWER_IN || test.loaderDown() || stage == Stage.GARDEN || stage == Stage.COLLECT
                 || stage == Stage.BACK_UP || stage == Stage.REENTER) roller.setPowerGradual(1);
         else roller.stop();
         telemetry.addData("Stage", stage);

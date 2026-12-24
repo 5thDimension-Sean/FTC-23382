@@ -21,6 +21,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.TeleOpGuard;
+import org.firstinspires.ftc.teamcode.pedro.NectarAim;
 
 public class turret {
     private static final double RED_HIVE_LATERAL_OFFSET_IN = Constants.RED_HIVE_X_IN - Constants.BLUE_HIVE_X_IN;
@@ -164,6 +165,33 @@ public class turret {
         lastHiveFrame = Double.NaN;
         audienceCellTipped = false;
         scoringTableCellTipped = false;
+    }
+
+    /** Use only red scoring-table IDs, with the scoring row ordered along -X. */
+    public void observeRedTable(NectarAim aim, Pose pivot, Pose goal, long now) {
+        if (lastBlue || !isHiveCellUpright(false) || !Constants.LIMELIGHT_ROTATES_WITH_TURRET) return;
+        Pose row = Constants.uprightTagRow(false, false);
+        double pitch = Math.toRadians(Constants.LIMELIGHT_PITCH_UP_DEG);
+        int count = 0;
+        double sum = 0, min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+        for (FiducialResult tag : lastHiveResult.getFiducialResults()) {
+            int member = tag.getFiducialId() - HiveTarget.firstId(false, false);
+            if (member < 0 || member >= HIVE_TAG_ROW_OFFSETS_IN.length) continue;
+            Pose3D pose = tag.getTargetPoseCameraSpace();
+            if (pose == null) continue;
+            Position pos = pose.getPosition().toUnit(DistanceUnit.INCH);
+            if (!(pos.z > 0)) continue;
+            double forward = Constants.LIMELIGHT_RADIUS_MM / 25.4
+                    + pos.z * Math.cos(pitch) + pos.y * Math.sin(pitch);
+            double error = NectarAim.error(row.x() - HIVE_TAG_ROW_OFFSETS_IN[member] - pivot.x(),
+                    row.y() - pivot.y(), goal.x() - pivot.x(), goal.y() - pivot.y(), forward, -pos.x);
+            if (!Double.isFinite(error)) continue;
+            min = Math.min(min, error);
+            max = Math.max(max, error);
+            sum += error;
+            count++;
+        }
+        aim.observe(lastHiveFrame, count > 0 && max - min <= 4 ? sum / count : Double.NaN, now);
     }
 
     public HiveAimObservation observeHiveAimPoint(Pose robotPose) {

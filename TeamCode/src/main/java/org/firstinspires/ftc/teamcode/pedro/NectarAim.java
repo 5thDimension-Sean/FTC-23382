@@ -1,45 +1,64 @@
 package org.firstinspires.ftc.teamcode.pedro;
 
-/** One bounded camera correction per stationary red table shot. */
+/** Stationary red table shots. Positive angles turn left. */
 public final class NectarAim {
-    private long stableSince = -1, changedAt = -1;
-    private double command, lastFrame, dx, dy, trim;
+    private long stableSince = -1, verifiedAt = -1, sampledAt = -1;
+    private double command, lastFrame, mean, trim, residual = Double.NaN;
     private int samples;
 
     public void reset() {
-        stableSince = changedAt = -1;
+        stableSince = verifiedAt = sampledAt = -1;
         samples = 0;
         trim = 0;
+        residual = Double.NaN;
+    }
+
+    // Camera sees the tag relative to the turret. Subtract the expected tag
+    // offset from the opening, so even an outer tag can guide a centered shot.
+    public static double error(double tagX, double tagY, double goalX, double goalY,
+                               double forward, double left) {
+        if (!Double.isFinite(tagX + tagY + goalX + goalY + forward + left)
+                || forward < 10 || Math.hypot(goalX, goalY) < 20) return Double.NaN;
+        double offset = Math.atan2(tagY, tagX) - Math.atan2(goalY, goalX);
+        return Math.toDegrees(Math.IEEEremainder(Math.atan2(left, forward) - offset, 2*Math.PI));
     }
 
     public boolean canSample(boolean valid, double angle, long now) {
-        if (changedAt >= 0) return false;
         if (!valid || !Double.isFinite(angle) || stableSince < 0 || Math.abs(command - angle) > 1) {
             stableSince = valid && Double.isFinite(angle) ? now : -1;
             command = angle;
             samples = 0;
+            verifiedAt = -1;
             return false;
         }
         return now - stableSince >= 450_000_000L;
     }
 
-    // Transfer observed row displacement to the opening, preserving their field offset.
-    // Keep odometry if observations disagree or imply a large change.
-    public void observe(double frame, double x, double y, double goalX, double goalY, long now) {
-        if (changedAt >= 0 || !Double.isFinite(frame) || !Double.isFinite(x + y + goalX + goalY)
-                || Math.hypot(x, y) > 5 || Math.hypot(goalX, goalY) < 20) return;
-        if (samples > 0 && frame <= lastFrame) return;
+    public void observe(double frame, double error, long now) {
+        if (!Double.isFinite(frame) || (sampledAt >= 0 && frame <= lastFrame)) return;
         lastFrame = frame;
-        if (samples > 0 && Math.hypot(x - dx, y - dy) > 1) samples = 0;
-        samples++;
-        dx += (x - dx) / samples;
-        dy += (y - dy) / samples;
+        residual = error;
+        if (!Double.isFinite(error) || Math.abs(error) > 35) {
+            verifiedAt = -1;
+            samples = 0;
+            return;
+        }
+        if (now - sampledAt > 250_000_000L || Math.abs(error - mean) > 1.5) samples = 0;
+        sampledAt = now;
+        if (Math.abs(error) > 2) verifiedAt = -1;
+        mean += (error - mean) / ++samples;
         if (samples < 3) return;
-        double error = Math.atan2(goalY + dy, goalX + dx) - Math.atan2(goalY, goalX);
-        trim = Math.max(-4, Math.min(4, Math.toDegrees(Math.IEEEremainder(error, 2 * Math.PI))));
-        changedAt = now;
+        samples = 0;
+        if (Math.abs(mean) <= 2 && Math.abs(error) <= 2) {
+            verifiedAt = now;
+            return;
+        }
+        // Move in small steps, then require new frames after physical settling.
+        trim = Math.max(-30, Math.min(30, trim + Math.max(-8, Math.min(8, mean))));
+        stableSince = verifiedAt = -1;
     }
 
     public double trim() { return trim; }
-    public boolean settled(long now) { return changedAt < 0 || now - changedAt >= 150_000_000L; }
+    public double residual() { return residual; }
+    public boolean settled(long now) { return verifiedAt >= 0 && now - verifiedAt <= 300_000_000L; }
 }

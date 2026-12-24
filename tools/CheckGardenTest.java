@@ -45,15 +45,29 @@ public class CheckGardenTest {
         require(!a.canSample(true, -157, 0));
         require(!a.canSample(true, -157, 449000000L));
         require(a.canSample(true, -157, 450000000L));
-        for (double frame : new double[]{1,1,2}) a.observe(frame, 3, 0, 0, -32, 500000000L);
-        require(a.trim() == 0);
-        a.observe(3, 3, 0, 0, -32, 550000000L);
-        require(a.trim() == 4 && !a.settled(699000000L) && a.settled(700000000L));
+        // At the recorded pose, the blue opening is about 30 degrees left of red.
+        double red = Math.atan2(-29.96, 12.95), blue = Math.atan2(-29.96, 39.95);
+        for (double offset : new double[]{-6.5, -2.75, 2.75, 6.5}) {
+            double x = 14.70 - offset, y = -35.85;
+            double tag = Math.atan2(y,x), d = Math.hypot(x,y);
+            for (double bearing : new double[]{red, blue}) {
+                double error = NectarAim.error(x,y,12.95,-29.96,
+                        d*Math.cos(tag-bearing), d*Math.sin(tag-bearing));
+                require(Math.abs(error-Math.toDegrees(red-bearing)) < .001);
+            }
+        }
+        require(!a.settled(450000000L));
+        for (double frame : new double[]{1,1,2}) a.observe(frame, -29, 500000000L);
+        require(a.trim() == 0 && !a.settled(500000000L));
+        a.observe(3, -29, 550000000L);
+        require(a.trim() == -8 && !a.settled(700000000L));
+        require(!a.canSample(true, -165, 600000000L));
+        require(a.canSample(true, -165, 1050000000L));
+        for (int n = 4; n <= 6; n++) a.observe(n, .4, 1050000000L+n);
+        require(a.settled(1100000000L) && !a.settled(1400000000L));
         a.reset();
-        for (int i = 1; i <= 4; i++) a.observe(i, 8, 0, 0, -32, i);
-        require(a.trim() == 0);
-        for (int i = 5; i <= 7; i++) a.observe(i, -1, 0, 0, -32, i);
-        require(a.trim() < -1 && a.trim() > -2);
+        for (int n = 1; n <= 6; n++) a.observe(n, 50, n);
+        require(a.trim() == 0 && !a.settled(10));
         System.out.println("Table pose recovery, preserved pulse count and bounded tag trim passed");
     }
 
@@ -136,21 +150,21 @@ public class CheckGardenTest {
                 require(!flower.loaderDown());
             }
             require(flower.stage() == FAR_CLEAR);
-            tick(flower, t+240, 0, true);
-            require(flower.stage() == FLOWER_LOWER && flower.loaderDown() && !flower.open());
-            tick(flower, t+539, 0, scenario != 0);
+            tick(flower, t+240, 0, scenario != 0);
             if (scenario != 0) {
-                require(flower.stage() == FLOWER_LOWER);
-                tick(flower, t+540, 0, true);
-                require(flower.stage() == FLOWER_IN);
-                if (scenario == 1) tick(flower, t+2540, 0, false);
+                require(flower.stage() == FLOWER_IN && !flower.loaderDown() && !flower.open());
+                tick(flower, t+540, 0, false);
+                require(!flower.loaderDown());
+                if (scenario == 1) tick(flower, t+2240, 0, false);
                 if (scenario == 2) flower.update((t+800)*1000000L, true, true, 0, 0, true, false);
                 if (scenario == 3) {
+                    flower.update((t+850)*1000000L, true, true, 0, 0, false, true);
+                    require(flower.stage() == FLOWER_IN && flower.loaderDown());
                     tick(flower, t+1000, 0, true);
                     tick(flower, t+1200, 0, false);
                 }
             }
-            require(flower.stage() == STOPPED && flower.loaderDown() && !flower.open());
+            require(flower.stage() == STOPPED && flower.loaderDown() == (scenario == 3) && !flower.open());
         }
         System.out.println("Flower deployment timing, approach drift, timeout, miss and pickup drift passed");
         for (int step : new int[]{1, 20, 37}) {
@@ -180,14 +194,14 @@ public class CheckGardenTest {
             for (int dt = 0; dt < 4000; dt += step) {
                 boolean previous = s.open();
                 double wheel = s.pulses() == 2 && dt < 1800 ? 1250 : 1410;
-                s.update((t+5000+dt)*1000000L, true, true, 1413, wheel, false, true);
+                s.update((t+5000+dt)*1000000L, true, true, 1413, wheel, false, s.stage() != FLOWER_IN);
                 if (!previous && s.open()) {
                     farOpens++;
                     require(dt >= 600 && (farOpens < 3 || dt >= 1800));
                 }
             }
             require(farOpens == 4 && s.pulses() == 4);
-            require(s.stage() == FLOWER_IN && s.loaderDown() && !s.open());
+            require(s.stage() == FLOWER_IN && !s.loaderDown() && !s.open());
             tick(s, t+9000, 0, true);
             require(s.stage() == FLOWER_COLLECT && s.loaderDown());
             require(!s.open());

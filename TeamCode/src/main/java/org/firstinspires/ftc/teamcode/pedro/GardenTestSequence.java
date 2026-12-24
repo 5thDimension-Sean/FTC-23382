@@ -2,7 +2,7 @@ package org.firstinspires.ftc.teamcode.pedro;
 
 /** First red 3-tip test. Counts completed servo pulses, not sensed balls. */
 public final class GardenTestSequence {
-    public enum Stage { WAIT_PINPOINT, PRELOAD, CLEAR_SHOT, GARDEN, COLLECT, BACK_UP, REENTER, CROSS, FAR_SHOT, FAR_CLEAR, FLOWER_LOWER, FLOWER_IN, FLOWER_COLLECT,
+    public enum Stage { WAIT_PINPOINT, PRELOAD, CLEAR_SHOT, GARDEN, COLLECT, BACK_UP, REENTER, CROSS, FAR_SHOT, FAR_CLEAR, FLOWER_IN, FLOWER_COLLECT,
         FLOWER_BACK, FLOWER_RETURN, FLOWER_FINISH, FLOWER_SHOT, FLOWER_CLEAR, STOPPED }
     private PairBlocker gate = new PairBlocker(PairBlocker.Mode.PAIRED);
     private Stage stage = Stage.WAIT_PINPOINT;
@@ -67,7 +67,7 @@ public final class GardenTestSequence {
 
     private void enter(Stage next, long now) {
         // Stay deployed until a future departure path clears the flower.
-        if (next == Stage.FLOWER_LOWER) deployed = true;
+        if (next == Stage.FLOWER_COLLECT) deployed = true;
         if (next == Stage.FAR_SHOT || next == Stage.FLOWER_SHOT) {
             gate = new PairBlocker(PairBlocker.Mode.PAIRED);
             pulses = 0;
@@ -163,13 +163,12 @@ public final class GardenTestSequence {
                 break;
             case FAR_CLEAR:
                 if (!atGoal) stop("lost flower approach");
-                else if (elapsed >= .25) enter(Stage.FLOWER_LOWER, now);
-                break;
-            case FLOWER_LOWER:
-                if (!atGoal) stop("lost flower approach");
-                else if (elapsed >= .30) enter(Stage.FLOWER_IN, now);
+                else if (elapsed >= .25) enter(Stage.FLOWER_IN, now);
                 break;
             case FLOWER_IN:
+                // atGoal is the same 1.25 inch / 4 degree window used at path completion.
+                if (atGoal) deployed = true;
+                // Fall through to the shared path checks.
             case FLOWER_BACK:
             case FLOWER_RETURN:
                 if (pathDone && atGoal) {
