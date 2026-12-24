@@ -142,15 +142,15 @@ public final class GardenTestSequence {
                     if (open || pulses > 0) stop(status);
                     return;
                 }
-                if (pulses == 0 && !open) {
-                    if (stage != Stage.PRELOAD && now - readySince < 600_000_000L) {
-                        status = "table aim settling";
-                        return;
-                    }
-                    if (measured < minimumTps) {
-                        status = "below feed speed";
-                        return;
-                    }
+                if (stage != Stage.PRELOAD && pulses == 0 && !open && now - readySince < 600_000_000L) {
+                    status = "table aim settling";
+                    return;
+                }
+                // Hold the closed gate for slow preloads, including shots 2 and 4.
+                // Always let an in-progress pulse close on time, even during a speed dip.
+                if (!open && (stage == Stage.PRELOAD || pulses == 0) && measured < minimumTps) {
+                    status = pulses == 0 ? "below feed speed" : "recovery below feed speed";
+                    return;
                 }
                 boolean next = gate.update(true, target, measured, now, minimumTps);
                 status = gate.phase();

@@ -235,7 +235,14 @@ public final class Red3TipNectar extends OpMode {
             } else if (pathFor(stage) != null) drive.follow(pathFor(stage));
         }
         boolean preload = stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT;
-        if (preload) aim(pose);
+        if (preload) {
+            aim(pose);
+            if (!wasOpen && test.open()) {
+                RobotLog.ii("Red3Preload", "ball=%d pose=%s turretCmd=%.2f trim=%.1f upright=%b actual=%.0f target=%.0f",
+                        test.pulses()+1, pose, gun.commandedAngleDegrees(), PRELOAD_LEFT_DEG,
+                        gun.isHiveCellUpright(true), speed, target);
+            }
+        }
         boolean far = stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
         boolean flowerShot = stage == Stage.FLOWER_SHOT || stage == Stage.FLOWER_CLEAR;
         if (stage == Stage.FLOWER_SHOT && before != stage) target = 0;

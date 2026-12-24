@@ -73,6 +73,29 @@ public class CheckGardenTest {
 
     public static void main(String[] args) {
         checkTableRecovery();
+        // At 1.993 s the second preload used to open at 1360 TPS.
+        GardenTestSequence replay = new GardenTestSequence(0, true, 1400);
+        tick(replay, 0, 0, false);
+        tick(replay, 1754, 1400, false);
+        require(replay.open());
+        tick(replay, 1866, 1400, false);
+        tick(replay, 1993, 1360, false);
+        tick(replay, 2338, 1220, false);
+        require(!replay.open() && replay.pulses() == 1);
+        tick(replay, 2691, 1400, false);
+        require(replay.open());
+        tick(replay, 2791, 1320, false);
+        require(!replay.open() && replay.pulses() == 2);
+        tick(replay, 3041, 1400, false);
+        require(replay.open());
+        tick(replay, 3141, 1300, false);
+        tick(replay, 3261, 1380, false);
+        require(!replay.open() && replay.pulses() == 3);
+        tick(replay, 3400, 1400, false);
+        require(replay.open());
+        tick(replay, 3500, 1280, false);
+        require(!replay.open() && replay.pulses() == 4 && replay.stage() == CLEAR_SHOT);
+        System.out.println("All four preload speed gates and on-time pulse closure passed");
         // Replay the failed run. Four pulses must start the drive, but a real
         // obstruction must still stop it instead of launching the crossing path.
         GardenTestSequence stalled = new GardenTestSequence(0, true, 1400);
