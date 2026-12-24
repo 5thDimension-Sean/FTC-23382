@@ -211,7 +211,32 @@ public class CheckGardenTest {
         System.out.println("18:42 crossing replay, Pedro correction, timeout and fault limits passed");
     }
 
+    private static void checkFinalPairSpeed() {
+        for (boolean garden : new boolean[]{false,true}) {
+            GardenTestSequence s = new GardenTestSequence(0,false,1400);
+            int t=0;
+            while (t<6500 && s.stage()!=(garden ? FAR_SHOT : PRELOAD)) tick(s,t+=10,1420,true);
+            int target = garden ? 1445 : 1540;
+            int floor = garden ? 1420 : 1400;
+            require(s.wheelCommand(target,floor)==target);
+            while (t<8500 && s.pulses()<2) tick(s,t+=10,floor,true);
+            require(s.pulses()==2 && !s.open());
+            for (int ball=3; ball<=4; ball++) {
+                tick(s,t+=310,floor+40,true);
+                require(!s.open() && s.wheelCommand(target,floor+40)==floor);
+                require(s.wheelCommand(target,floor-20)==target);
+                tick(s,t+=10,floor+20,true);
+                require(s.open() && s.wheelCommand(target,floor+20)==floor);
+                tick(s,t+=100,floor-20,true);
+                require(!s.open() && s.pulses()==ball);
+            }
+            require(s.wheelCommand(target,floor-20)==floor);
+        }
+        System.out.println("Preload and garden last-pair speed limits and clearance passed");
+    }
+
     public static void main(String[] args) {
+        checkFinalPairSpeed();
         checkPedroEndpoints();
         checkFlowerHold();
         checkFlowerInterruption();

@@ -67,9 +67,26 @@ public final class GardenTestSequence {
         return .22 + .18 * u * u * (3 - 2 * u);
     }
 
+    private boolean lastPair() {
+        return pulses >= 2 && (stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT
+                || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR);
+    }
+
+    // Aim for the bottom of the final pair's window once recovered. Keep the same
+    // command during clearance so the last ball doesn't see a fresh spin-up.
+    public double wheelCommand(double target, double speed) {
+        if (target <= 0) return 0;
+        if (lastPair() && (speed >= feedFloor() || open || pulses == 4)) return feedFloor();
+        if (!open && speed > ceiling(target)
+                && (stage == Stage.PRELOAD || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT))
+            return feedFloor();
+        return target;
+    }
+
     public double ceiling(double target) {
+        if (lastPair()) return feedFloor() + 20;
         if (stage == Stage.FAR_SHOT && !open) return target + 20;
-        if (stage == Stage.PRELOAD) return minimumTps + (pulses == 3 ? 20 : 40);
+        if (stage == Stage.PRELOAD) return minimumTps + 40;
         return target + 30;
     }
 

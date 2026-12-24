@@ -317,16 +317,7 @@ public final class Red3TipNectar extends OpMode {
         boolean far = stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
         boolean flowerShot = stage == Stage.FLOWER_SHOT || stage == Stage.FLOWER_CLEAR;
         if (stage == Stage.FLOWER_SHOT && before != stage) target = 0;
-        double wheelCommand = preload || far || flowerShot ? target : 0;
-        // Stop commanding full spin-up once the third preload has passed.
-        if (stage == Stage.PRELOAD && test.pulses() == 3 && speed >= test.feedFloor()) {
-            wheelCommand = Math.min(wheelCommand, test.ceiling(target));
-        }
-        // Avoid waiting indefinitely above the entry band while commanding spin-up.
-        if (wheelCommand > 0 && !test.open() && speed > test.ceiling(target)
-                && (stage == Stage.PRELOAD || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT)) {
-            wheelCommand = test.feedFloor();
-        }
+        double wheelCommand = preload || far || flowerShot ? test.wheelCommand(target, speed) : 0;
         gun.setFlywheelVelocity(wheelCommand);
         gun.moveBlocker(test.open() ? "open" : "close");
         if (preload || far || flowerShot) {
