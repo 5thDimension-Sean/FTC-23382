@@ -44,6 +44,7 @@ public final class GardenTestSequence {
     }
 
     public double ceiling(double target) {
+        if (stage == Stage.FAR_SHOT && !open) return target + 20;
         return stage == Stage.PRELOAD ? minimumTps + 40 : target + 30;
     }
 
@@ -103,7 +104,7 @@ public final class GardenTestSequence {
                 && lastSample - lightSince >= 200_000_000L;
     }
     public double feedFloor() {
-        if (stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR) return minimumTps + 40;
+        if (stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR) return minimumTps + 20;
         return minimumTps;
     }
 
@@ -130,6 +131,16 @@ public final class GardenTestSequence {
         if (!Double.isFinite(range) || range < 29 || range > 40 || !Double.isFinite(x + y)) return 0;
         return Math.round(ShotTable.TRIAL_UNALIGNED.extendedSpeed(range)
                 + ShotTable.trialZoneAdjustment(true, x, y, false));
+    }
+
+    public static double gardenShotTps(double range, double x, double y) {
+        double base = farTps(range, x, y);
+        return base > 0 ? base + 20 : 0;
+    }
+
+    private long aimDwellNs() {
+        // Reopening already requires fresh, settled red-tag observations in aimFar.
+        return stage == Stage.FAR_SHOT && rapidOpenNs > 0 ? 150_000_000L : 600_000_000L;
     }
 
     private void enter(Stage next, long now) {
@@ -186,8 +197,11 @@ public final class GardenTestSequence {
             lostAt = now;
             readySince = -1;
         }
+        // Keep the original acquisition deadline. Allow a started stream to finish
+        // after interruptions, still subject to the pose and whole-auto deadlines.
+        double shotLimit = stage == Stage.FAR_SHOT && rapidOpenNs > 0 ? 10 : 8;
         if (recoveringPose()) {
-            if (now - lostAt >= 2_500_000_000L || elapsed >= 8) {
+            if (now - lostAt >= 2_500_000_000L || elapsed >= shotLimit) {
                 stop("pose or table aim recovery timeout");
                 return;
             }
@@ -197,7 +211,7 @@ public final class GardenTestSequence {
                 return;
             }
             if (readySince < 0) readySince = now;
-            if (now - readySince < 600_000_000L) return;
+            if (now - readySince < aimDwellNs()) return;
             lostAt = -1;
         }
         switch (stage) {
@@ -213,7 +227,7 @@ public final class GardenTestSequence {
                 // Share the readiness checks before selecting the firing mode.
             case FAR_SHOT:
             case PRELOAD:
-                if (elapsed >= 8) {
+                if (elapsed >= shotLimit) {
                     stop("timeout: " + status);
                     return;
                 }
@@ -229,7 +243,7 @@ public final class GardenTestSequence {
                     if (open || pulses > 0) stop(status);
                     return;
                 }
-                if (stage != Stage.PRELOAD && pulses == 0 && !open && now - readySince < 600_000_000L) {
+                if (stage != Stage.PRELOAD && pulses == 0 && !open && now - readySince < aimDwellNs()) {
                     status = "table aim settling";
                     return;
                 }
@@ -239,13 +253,13 @@ public final class GardenTestSequence {
                         open = false;
                         enter(Stage.FAR_CLEAR, now);
                     } else {
-                        // Ignore brief 1500/1520 TPS oscillations only during an active stream.
+                        // Filter small speed spikes only during an active stream.
                         boolean above = measured > ceiling(target);
                         if (!above || !open) highSince = -1;
                         else if (highSince < 0) highSince = now;
                         boolean high = above && (!open || measured >= target + 60
                                 || now - highSince >= 100_000_000L);
-                        open = !high && measured >= (open ? target - 220 : feedFloor());
+                        open = !high && measured >= (open ? feedFloor() - 60 : feedFloor());
                         status = high ? "rapid overspeed" : open ? "garden rapid fire" : "rapid spin-up";
                     }
                     return;

@@ -155,9 +155,9 @@ public final class Red3TipNectar extends OpMode {
         gun.aimAtPointFromPivot(pivot, goal, tableAim.trim(), 0, telemetry);
         aimField.update(pose, pivot, goal, upright);
         double error = Math.IEEEremainder(angle - gun.commandedAngleDegrees(), 360);
-        target = GardenTestSequence.farTps(range, pose.x(), pose.y());
-        // Compensation for the garden burst only. Preserve invalid range as zero.
-        if (test.stage() == Stage.FAR_SHOT && target > 0) target += 60;
+        target = test.stage() == Stage.FAR_SHOT
+                ? GardenTestSequence.gardenShotTps(range, pose.x(), pose.y())
+                : GardenTestSequence.farTps(range, pose.x(), pose.y());
         boolean aligned = near(pose, test.loaderDown() ? flower.endPose() : cross.endPose()) && still && upright && (!acquiring || tableAim.settled(now)) && Math.abs(error) <= 1;
         telemetry.addData("Table shot", "%.2f in / %+.1f deg / %.0f TPS", range, angle, target);
         telemetry.addData("Red tag error / trim", "%.1f / %+.1f deg", tableAim.residual(), tableAim.trim());
@@ -296,9 +296,9 @@ public final class Red3TipNectar extends OpMode {
             long now = System.nanoTime();
             if (now >= nextShotLog || wasOpen != test.open() || stage != before) {
                 nextShotLog = now + 100_000_000L;
-                RobotLog.ii("Red3Test", "t=%.3f stage=%s actual=%.0f target=%.0f setpoint=%.0f minimum=%.0f aligned=%b open=%b pulses=%d check=%s",
+                RobotLog.ii("Red3Test", "t=%.3f stage=%s actual=%.0f target=%.0f setpoint=%.0f minimum=%.0f aligned=%b open=%b pulses=%d rapidOpen=%.3f check=%s",
                         getRuntime(), stage, speed, target, gun.flywheelSetpointTps(),
-                        test.feedFloor(), aligned, test.open(), test.pulses(), test.status());
+                        test.feedFloor(), aligned, test.open(), test.pulses(), test.rapidSeconds(), test.status());
             }
         }
         if (test.intakeRunning()) roller.setPowerGradual(1);

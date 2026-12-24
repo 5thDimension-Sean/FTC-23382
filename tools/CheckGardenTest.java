@@ -45,13 +45,13 @@ public class CheckGardenTest {
                 require(s.stage() == STOPPED && !s.open());
                 continue;
             }
-            for (int dt = 100; dt < 700; dt += 10) {
+            for (int dt = 100; dt < 250; dt += 10) {
                 s.update(fault+dt*1000000L, true, true, 1484, 1440, false, true);
                 require(!s.open() && s.rapidSeconds() == prior);
             }
-            s.update(fault+700000000L, true, true, 1484, 1400, false, true);
+            s.update(fault+250000000L, true, true, 1484, 1400, false, true);
             require(!s.open() && !s.recoveringPose());
-            for (int dt = 710; dt <= 1820; dt += 10)
+            for (int dt = 260; dt <= 1370; dt += 10)
                 s.update(fault+dt*1000000L, true, true, 1484, 1440, false, true);
             require(s.stage() == FAR_CLEAR && s.rapidSeconds() >= 1.6 && !s.open() && !s.open());
         }
@@ -85,7 +85,33 @@ public class CheckGardenTest {
         System.out.println("Table pose recovery, preserved rapid feed time and bounded tag trim passed");
     }
 
+    private static void checkInterruptedGarden() {
+        double target = GardenTestSequence.gardenShotTps(32.68, 44.41, 122.06);
+        require(target == 1445 && GardenTestSequence.gardenShotTps(68, 44, 122) == 0);
+        for (int trial = 0; trial < 3; trial++) {
+            GardenTestSequence s = new GardenTestSequence(0, false, 1400);
+            int t = 0;
+            while (s.stage() != FAR_SHOT && t < 5000) tick(s, t+=10, 1440, true);
+            require(s.stage() == FAR_SHOT);
+            for (int ms = 10; ms <= 10000 && s.stage() == FAR_SHOT; ms += 10) {
+                // First opening at 1440. Lose aim, then prohibit the logged 1500 TPS restart.
+                boolean aligned = ms < 2270 || ms >= 2900;
+                int speed = trial == 2 || ms < 2000 || (ms >= 2900 && (trial == 1 || ms < 6700))
+                        ? 1500 : 1440;
+                s.update((t+ms)*1000000L, true, aligned, target, speed, false, true);
+                if (!aligned || speed == 1500) require(!s.open());
+                if (ms == 8000 && trial == 0) require(s.open() && s.stage() == FAR_SHOT);
+                if (ms == 8000 && trial == 2) require(s.stage() == STOPPED);
+            }
+            require(!s.open());
+            if (trial == 0) require(s.stage() == FAR_CLEAR && s.rapidSeconds() >= 1.6);
+            else require(s.stage() == STOPPED);
+        }
+        System.out.println("Garden overspeed restart, interrupted rapid finish and bounded deadlines passed");
+    }
+
     public static void main(String[] args) {
+        checkInterruptedGarden();
         checkTableRecovery();
         // Recorded Dec 24 17:50 preload samples. Tests timing only, not ball flight.
         GardenTestSequence trace = new GardenTestSequence(0, true, 1400);
