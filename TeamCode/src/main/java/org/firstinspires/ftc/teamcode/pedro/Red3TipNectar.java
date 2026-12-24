@@ -1,114 +1,219 @@
 package org.firstinspires.ftc.teamcode.pedro;
 
+import com.pedropathing.api.Paths;
 import com.pedropathing.follower.Follower;
+import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
 import com.pedropathing.paths.Path;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.util.RobotLog;
 
+import org.firstinspires.ftc.teamcode.pedro.GardenTestSequence.Stage;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
 @Autonomous(name = "Red 3 tip Nectar", group = "Test", preselectTeleOp = "23382 Teleop")
 public final class Red3TipNectar extends OpMode {
     private static final Pose HOME = new Pose(31.5, 6.5, Math.PI);
-    // In AutoPaths.audience3Tip() order. Add mechanism actions at leg entry or arrival.
-    private enum Leg {
-        GARDEN, TOP_APPROACH, TOP_LOAD, CENTER_APPROACH, CENTER, CENTER_RETURN,
-        LEFT_APPROACH, LEFT_LOAD, FINAL_RETURN, PARK
-    }
-
-    private final Path[] paths = AutoPaths.RED.audience3Tip(HOME);
     private final turret gun = new turret();
+    private final intake roller = new intake();
+    private final loader triangle = new loader();
+    private final AimField aimField = new AimField();
     private Follower drive;
     private GoBildaPinpointDriver pinpoint;
-    private Leg leg;
-    private double deadline;
-    private boolean done;
+    private Path garden, backUp, reenter, cross;
+    private boolean retryEnabled;
+    private long nextSample;
+    private GardenTestSequence test;
+    private boolean initialized, stopped;
+    private double target;
 
     @Override public void init() {
         Constants.selectedTeam = Constants.colorRight;
+        Scheduler.reset();
+        triangle.init(hardwareMap);
+        roller.init(hardwareMap);
+        gun.init(hardwareMap);
+        initialized = true;
+        roller.stop();
+        gun.moveBlocker("close");
+        gun.setFlywheelVelocity(0);
         drive = Constants.create(hardwareMap);
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
         drive.setPose(HOME);
-        gun.initTracking(hardwareMap);
-        paths[0] = paths[0].with(Constants.foresightConfig.maxPathSpeed.at(0.40),
+        drive.update();
+        target = Constants.flywheelTargetTps(HOME);
+        Path[] route = AutoPaths.RED.audience3Tip(HOME);
+        garden = route[0].with(Constants.foresightConfig.maxPathSpeed.at(.40),
                 Constants.foresightConfig.maxAccelerationConstraint.at(85.0));
-        paths[1] = paths[1].with(Constants.foresightConfig.maxAccelerationConstraint.at(85.0));
+        cross = route[1].with(Constants.foresightConfig.maxAccelerationConstraint.at(85.0));
+        Pose pickup = garden.endPose();
+        Pose retreat = new Pose(pickup.x() + 6, pickup.y(), Math.PI);
+        backUp = Paths.line(pickup, retreat).constant(Math.PI)
+                .with(Constants.foresightConfig.maxPathSpeed.at(.30));
+        reenter = Paths.line(retreat, pickup).constant(Math.PI)
+                .with(Constants.foresightConfig.maxPathSpeed.at(.30));
+        retryEnabled = GardenTestSequence.DEFAULT_RETRY_ENABLED;
+    }
+
+    private void aim(Pose pose) {
+        gun.trackHive(drive.pose(), telemetry, true);
+        gun.aimAtHive(pose, true, telemetry);
+        aimField.update(pose, Constants.turretPivot(pose), Constants.hiveCellTarget(true, false), gun.tagConfirmed());
     }
 
     @Override public void init_loop() {
+        if (gamepad1.aWasPressed()) retryEnabled = !retryEnabled;
+        telemetry.addData("G1 A garden retry", retryEnabled ? "One 6 in retry on light load" : "Log only");
         drive.localizer.update();
+        aim(HOME);
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
-        telemetry.addData("Start", HOME);
-        track(HOME);
-    }
-
-    private void track(Pose pose) {
-        boolean audience = gun.selectAudience(pose, telemetry,
-                leg != Leg.TOP_APPROACH && leg != Leg.TOP_LOAD, Constants.colorRight, System.nanoTime());
-        Pose cell = Constants.hiveCellTarget(audience, false);
-        double shift = ShotTable.trialAimShift(pose.x(), pose.y(), cell.x());
-        gun.aimAtFieldPoint(pose, new Pose(cell.x() + shift, cell.y()), 0, 0, telemetry);
+        telemetry.addData("Red corner start", HOME);
+        telemetry.addData("Pose", drive.pose());
+        telemetry.addLine("4 preload pulses > garden 40% > far approach > STOP");
     }
 
     @Override public void start() {
         Constants.setTeleOpAutoAlliance(Constants.colorRight);
+        triangle.position("drive");
+        test = new GardenTestSequence(System.nanoTime(), retryEnabled);
         resetRuntime();
-        begin(Leg.GARDEN);
     }
 
-    private void begin(Leg next) {
-        leg = next;
-        Path path = paths[leg.ordinal()];
-        deadline = getRuntime() + 2 + path.curve.length() * .035;
-        drive.follow(path);
+    private static boolean near(Pose pose, Pose goal) {
+        return Math.hypot(pose.x() - goal.x(), pose.y() - goal.y()) <= 1.25
+                && Math.abs(Math.IEEEremainder(pose.heading() - goal.heading(), 2 * Math.PI)) <= Math.toRadians(4);
+    }
+
+    private Path pathFor(Stage stage) {
+        switch (stage) {
+            case GARDEN: return garden;
+            case BACK_UP: return backUp;
+            case REENTER: return reenter;
+            case CROSS: return cross;
+            default: return null;
+        }
+    }
+
+    private void samplePickup(long now) {
+        if (now < nextSample) return;
+        nextSample = now + 80_000_000L;
+        roller.sampleForwardCurrent(now);
+        roller.sampleVelocityNow(now);
+        double left = roller.leftCurrentAmps(), right = roller.rightCurrentAmps();
+        double l = roller.leftTicksPerSecond(), r = roller.rightTicksPerSecond();
+        long age = roller.currentSampleAgeMs();
+        if (age >= 0 && age < 80) test.observe(now, left, right, l, r);
+        RobotLog.ii("GardenLoad", "t=%.3f left=%.2f right=%.2f tps=%.0f/%.0f age=%d light=%b",
+                getRuntime(), left, right, l, r, age, test.lightLoad(now));
+    }
+
+    // The red table opening is behind the chassis at the end of the approach.
+    // Track it from the actual pivot, without motion lead or a fallback to the opposite row.
+    private boolean aimFar(Pose pose, long now) {
+        Pose pivot = Constants.turretPivot(pose);
+        Pose cell = Constants.hiveCellTarget(false, false);
+        double range = Math.hypot(cell.x() - pivot.x(), cell.y() - pivot.y());
+        Pose goal = new Pose(cell.x() + ShotTable.trialAimShift(pose.x(), pose.y(), cell.x()), cell.y());
+        double bearing = Math.atan2(goal.y() - pivot.y(), goal.x() - pivot.x());
+        double angle = Math.toDegrees(Math.IEEEremainder(bearing - pivot.heading(), 2 * Math.PI));
+        gun.selectAudience(pose, telemetry, false, Constants.colorRight, now);
+        gun.aimAtPointFromPivot(pivot, goal, 0, 0, telemetry);
+        boolean upright = gun.tagConfirmed() && gun.isHiveCellUpright(false) && !gun.isHiveCellTipped(false);
+        aimField.update(pose, pivot, goal, upright);
+        Velocity v = drive.velocity();
+        boolean still = Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4);
+        double error = Math.IEEEremainder(angle - gun.commandedAngleDegrees(), 360);
+        target = GardenTestSequence.farTps(range, pose.x(), pose.y());
+        boolean aligned = near(pose, cross.endPose()) && still && upright && Math.abs(error) <= 1;
+        telemetry.addData("Table shot", "%.2f in / %+.1f deg / %.0f TPS", range, angle, target);
+        telemetry.addData("Table aim", "upright=%b still=%b command error=%.1f", upright, still, error);
+        if (now >= nextSample) {
+            nextSample = now + 100_000_000L;
+            RobotLog.ii("Red3Test", "far pose=%s range=%.2f angle=%.1f TPS=%.0f/%.0f upright=%b still=%b pulses=%d",
+                    pose, range, angle, gun.getFlywheelVelocity(), target, upright, still, test.pulses());
+        }
+        return aligned;
     }
 
     @Override public void loop() {
-        if (done) return;
-        drive.update();
+        Stage before = test.stage();
+        if (before == Stage.STOPPED) {
+            telemetry.addData("Stopped", test.reason());
+            return;
+        }
+        Path path = pathFor(before);
+        boolean moving = path != null;
+        if (moving) drive.update();
+        else drive.localizer.update();
         Pose pose = drive.pose();
-        telemetry.addData("Path", leg);
+        boolean ready = pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY
+                && Double.isFinite(pose.x() + pose.y() + pose.heading());
+        double speed = gun.getFlywheelVelocity();
+        if (before == Stage.COLLECT) samplePickup(System.nanoTime());
+        if (getRuntime() >= 29.5) test.stop("auto deadline");
+        boolean aligned = before == Stage.FAR_SHOT
+                ? ready && aimFar(pose, System.nanoTime()) : near(pose, HOME);
+        test.update(System.nanoTime(), ready, aligned, target, speed,
+                moving && !drive.isBusy(), moving && near(pose, path.endPose()));
+        Stage stage = test.stage();
+        if (stage != before) RobotLog.ii("Red3Test", "%s -> %s pose=%s pulses=%d %s",
+                before, stage, pose, test.pulses(), test.reason());
+        if (stage == Stage.STOPPED) {
+            stopOutputs();
+            telemetry.addData("Stopped", test.reason());
+            return;
+        }
+        if (stage != before) {
+            if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT) {
+                drive.stop();
+                drive.drivetrain.stop(true);
+                if (stage == Stage.FAR_SHOT) {
+                    target = 0;
+                    gun.pauseTargeting();
+                }
+            } else if (pathFor(stage) != null) drive.follow(pathFor(stage));
+        }
+        boolean preload = stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT;
+        if (preload) aim(pose);
+        boolean far = stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
+        double wheelCommand = preload || far ? target : 0;
+        gun.setFlywheelVelocity(wheelCommand);
+        gun.moveBlocker(test.open() ? "open" : "close");
+        if (preload || far || stage == Stage.GARDEN || stage == Stage.COLLECT
+                || stage == Stage.BACK_UP || stage == Stage.REENTER) roller.setPowerGradual(1);
+        else roller.stop();
+        telemetry.addData("Stage", stage);
+        telemetry.addData("Garden retry", retryEnabled ? "Enabled" : "Log only");
+        telemetry.addData("Garden load", "%.2f A / %s", roller.leftCurrentAmps() + roller.rightCurrentAmps(),
+                test.lightLoad(System.nanoTime()) ? "Light" : "Unconfirmed");
+        telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         telemetry.addData("Pose", pose);
-        if (pinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY
-                || !Double.isFinite(pose.x() + pose.y() + pose.heading())) {
-            finish("Localization unavailable");
-            return;
-        }
-        if (getRuntime() >= Math.min(29.5, deadline)) {
-            finish("Timeout");
-            return;
-        }
-        track(pose);
-        if (!drive.isBusy()) arrive(pose);
+        telemetry.addData(far ? "Garden pulses" : "Preload pulses", "%d/4", test.pulses());
+        telemetry.addData("Flywheel actual / target TPS", "%.0f / %.0f", speed, wheelCommand);
     }
 
-    private void arrive(Pose pose) {
-        Pose goal = paths[leg.ordinal()].endPose();
-        if (Math.hypot(pose.x() - goal.x(), pose.y() - goal.y()) > 1.25
-                || Math.abs(Math.IEEEremainder(pose.heading() - goal.heading(), 2 * Math.PI))
-                > Math.toRadians(4)) {
-            finish("Missed endpoint");
-        } else if (leg == Leg.PARK) {
-            finish("Parked");
-        } else {
-            begin(Leg.values()[leg.ordinal() + 1]);
-        }
-    }
-
-    private void finish(String reason) {
-        if (done) return;
-        done = true;
+    private void stopOutputs() {
+        if (stopped) return;
+        stopped = true;
         if (drive != null) {
             drive.stop();
             drive.drivetrain.stop(true);
         }
-        gun.stopTracking();
-        telemetry.addData("Stopped", reason);
+        roller.stop();
+        if (initialized) {
+            gun.moveBlocker("close");
+            gun.setFlywheelVelocity(0);
+            gun.stopTracking();
+        }
+        aimField.clear();
     }
 
     @Override public void stop() {
-        finish("SDK stop");
+        stopOutputs();
     }
 }

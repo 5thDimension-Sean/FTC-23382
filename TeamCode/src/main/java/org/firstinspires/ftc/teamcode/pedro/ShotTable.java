@@ -70,6 +70,16 @@ public final class ShotTable {
         return TRIAL_UNALIGNED.trialIntercept(dx, dy, vx, vy, 0);
     }
 
+    // Use the 52-60 slope and a rounded 77.5-90 slope outside the original map.
+    // Retain the corner boost separately so the total is continuous at 97 inches.
+    public double extendedSpeed(double inches) {
+        if (rows.length == 0) return Double.NaN;
+        double[] first = rows[0], last = rows[rows.length - 1];
+        if (inches < first[0]) return first[1] + (inches - first[0]) * 2.5;
+        if (inches > last[0]) return last[1] + (inches - last[0]) * 4;
+        return ticksPerSecond(inches);
+    }
+
     private static double trialFlightTime(double range) {
         if (range <= 90) return HIVE_V1.interpolate(range, 2);
         // Provisional extension of the final 86-90 in model slope for corner lead.

@@ -182,6 +182,15 @@ public class intake {
     }
 
     /** Age of the paired forward-current readings, or -1 before the first sample. */
+    /** Read load for stack detection and telemetry only. Never change motor direction. */
+    public void sampleForwardCurrent(long now) {
+        if (currentPower < Math.min(0.8, requestedForward) || now < nextJamSampleAt) return;
+        nextJamSampleAt = now + JAM_SAMPLE_NS;
+        leftCurrentAmps = intakeLeft.getCurrent(CurrentUnit.AMPS);
+        rightCurrentAmps = intakeRight.getCurrent(CurrentUnit.AMPS);
+        currentSampleAt = System.nanoTime();
+    }
+
     public long currentSampleAgeMs() {
         return currentSampleAt == 0 ? -1 : TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - currentSampleAt);
     }
