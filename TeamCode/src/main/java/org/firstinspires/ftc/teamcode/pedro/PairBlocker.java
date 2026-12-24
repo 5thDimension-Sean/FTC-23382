@@ -10,7 +10,7 @@ public final class PairBlocker {
     private static final long PULSE_NS = 100_000_000L;
     private static final long GAP_NS = 120_000_000L;
     private static final long MIN_RECOVERY_NS = 400_000_000L;
-    private static final long NECTAR_RECOVERY_NS = 200_000_000L;
+    private static final long NECTAR_RECOVERY_NS = 250_000_000L;
     private static final long STABLE_NS = 80_000_000L;
     private static final double TOLERANCE_TPS = 20;
 
