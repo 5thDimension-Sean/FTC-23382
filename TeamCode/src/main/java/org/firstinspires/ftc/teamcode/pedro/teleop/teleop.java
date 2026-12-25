@@ -139,7 +139,7 @@ public class teleop extends OpMode {
         reducedFeed = false;
         if (hiveTrial()) indicator.init(hardwareMap);
         if (hiveTrial()) flower.init(hardwareMap);
-        pairBlocker = new PairBlocker();
+        pairBlocker = new PairBlocker(PairBlocker.Mode.RAPID);
         shotPrefs = hardwareMap.appContext.getSharedPreferences(
                 hiveTrial() ? "hiveFlightTrialV1" : "hiveShotCalibration", 0);
         if (hiveTrial()) shots = ShotTable.HIVE_V1;
@@ -187,7 +187,7 @@ public class teleop extends OpMode {
             if (gamepad2.dpadUpWasPressed()) pairBlocker.cycleMode();
             telemetry.addData("Fire mode (G2 D-pad Up during INIT)", pairBlocker.mode());
             if (gamepad2.aWasPressed()) reducedFeed = !reducedFeed;
-            telemetry.addData("Intake / transfer (G2 A toggles during INIT)", "%d TPS", intake.competitionFeedTps(reducedFeed));
+            telemetry.addData("Pickup / paired feed (G2 A during INIT)", "%d TPS", intake.competitionFeedTps(reducedFeed));
         }
         telemetry.addData("Pose source", fieldPoseKnown ? "Auto field pose" : "Standalone");
         follower.localizer.update();
@@ -644,9 +644,6 @@ public class teleop extends OpMode {
                 && Double.isFinite(velocity.omega) && (!calibrating || chassisStill());
         boolean movingTrial = hiveTrial() && !calibrating && Math.hypot(vx, vy) > 5;
         if (movingTrial) minFeedTps = shotTarget - FlywheelReadiness.MOVING_ENTRY_TPS;
-        boolean shooting = hiveTrial()
-                ? readiness.driverFeed(autoFeed && validTrial, shotTarget, flywheelVelocity, now, movingTrial)
-                : readiness.update(autoFeed && tracking && confirmedFrame && tagReady, shotTarget, flywheelVelocity, now);
         Pose fieldPivot = poseReady && zoneKnown && confirmedFrame ? Constants.turretPivot(zonePose) : null;
         boolean corner = fieldPivot != null && PairBlocker.inCorner(fieldPivot.x(), fieldPivot.y());
         boolean pairedFire = hiveTrial() && pairBlocker.select(
@@ -656,9 +653,17 @@ public class teleop extends OpMode {
                     pairedFire && corner && pairBlocker.mode() == PairBlocker.Mode.AUTO
                             ? "Paired (corner)" : pairedFire ? "Paired" : "Rapid");
         }
-        if (pairedFire) {
-            shooting = pairBlocker.update(shooting, shotTarget, flywheelVelocity, now);
+        boolean rapidFeed = hiveTrial() && !pairedFire && shotRequested && !manualBlockerOpen;
+        boolean shooting;
+        if (!hiveTrial()) {
+            shooting = readiness.update(autoFeed && tracking && confirmedFrame && tagReady, shotTarget, flywheelVelocity, now);
+        } else if (pairedFire) {
+            boolean ready = readiness.driverFeed(autoFeed && validTrial, shotTarget, flywheelVelocity, now, movingTrial);
+            shooting = pairBlocker.update(ready, shotTarget, flywheelVelocity, now);
             telemetry.addData("Paired blocker", pairBlocker.phase());
+        } else {
+            shooting = readiness.rapidDriverFeed(rapidFeed, autoFeed && validTrial, shotTarget,
+                    flywheelVelocity, now, movingTrial);
         }
         boolean tagGrace = shooting && !turret.tagConfirmed();
         automaticBurst = shooting;
@@ -690,11 +695,11 @@ public class teleop extends OpMode {
         }
         updateBlockerRumble(blockerOpen, now);
 
-        // Keep stack telemetry, but hold the selected competition speed throughout the burst.
+        // Rapid feed stays slow through spin-up, firing and flywheel recovery.
         sequence.observe(intakeRunning && !blockerOpen,
                 intake.leftCurrentAmps() + intake.rightCurrentAmps(), intake.currentSampleAgeMs(), now);
         if (hiveTrial()) {
-            intake.runCompetitionFeed(intakeRunning, outtakeRunning, reducedFeed);
+            intake.runCompetitionFeed(intakeRunning, outtakeRunning, reducedFeed, rapidFeed);
         } else if (sequence.stacked() && !blockerOpen) {
             intake.holdStack();
         } else {
@@ -715,6 +720,7 @@ public class teleop extends OpMode {
                         ? "Hive tipped" : !tagReady ? "Need upright AprilTags" : calibrating ? "Stop to calibrate" : trialState)
                 : noSpeed ? "Check flywheel and encoder" : flywheelTarget <= 0 ? "Zero target"
                 : pairedFire ? "Pairs: " + pairBlocker.phase()
+                : rapidFeed && readiness.transferSettling(now) ? "Slowing transfer"
                 : tagGrace ? "Rapid fire (odometry)"
                 : shooting && hiveTrial() ? "Rapid fire"
                 : movingTrial ? "Moving: waiting for +/-45 TPS"
@@ -840,7 +846,7 @@ public class teleop extends OpMode {
                     hiveTrial() ? Constants.TRIAL_FLYWHEEL_KP : Constants.TELEOP_FLYWHEEL_KP, trialShift, cornerTrim, zoneKnown, zoneKnown ? zoneX : Double.NaN, zoneKnown ? zoneY : Double.NaN, turret.tagState(), turret.tagConfirmed(), nominal, frozen, guard.rejected(), guard.faults(), turretReady, feedStatus);
         }
         if (intakeRunning && intake.currentSampleAgeMs() <= 100
-                && intake.targetTicksPerSecond() >= 1300
+                && intake.targetTicksPerSecond() >= (rapidFeed ? intake.RAPID_FEED_TPS : 1300)
                 && (intake.leftTicksPerSecond() < 500 || intake.rightTicksPerSecond() < 500)
                 && intake.leftCurrentAmps() + intake.rightCurrentAmps() > 8) {
             telemetry.addLine("Intake under heavy load - check ball path");
