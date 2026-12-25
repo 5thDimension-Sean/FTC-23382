@@ -13,6 +13,7 @@ public class intake {
     private static final double MAX_MOTOR_POWER = 0.75;
     // Shared axle sustained 2320 ticks/s at full power. Reserve headroom for load.
     static final double TELEOP_TARGET_TPS = 2000.0;
+    public static final double RAPID_FEED_TPS = TELEOP_TARGET_TPS * .50;
     private static final double VELOCITY_F = 14.12;
     // Compression trial: correct light-load overspeed and loaded droop on both motors.
     private static final double VELOCITY_P = 4.0;
@@ -149,9 +150,15 @@ public class intake {
         return reducedFeed ? 1300 : 1400;
     }
 
-    // Competition TeleOp only. Both motors drive the same intake/transfer axle.
+    // Keep existing three-argument callers at their selected competition speed.
     public void runCompetitionFeed(boolean forward, boolean reversing, boolean reducedFeed) {
-        rampTo(reversing ? -MAX_MOTOR_POWER : forward ? competitionFeedTps(reducedFeed) / TELEOP_TARGET_TPS : 0);
+        runCompetitionFeed(forward, reversing, reducedFeed, false);
+    }
+
+    // Both motors drive the same intake/transfer axle.
+    public void runCompetitionFeed(boolean forward, boolean reversing, boolean reducedFeed, boolean rapidFeed) {
+        double speed = (rapidFeed ? RAPID_FEED_TPS : competitionFeedTps(reducedFeed)) / TELEOP_TARGET_TPS;
+        rampTo(reversing ? -MAX_MOTOR_POWER : forward ? speed : 0);
     }
 
     public void holdStack() {
@@ -164,14 +171,24 @@ public class intake {
         return currentPower;
     }
 
+    // Preserve the open-loop pickup power used to measure the flower load
+    // thresholds. Switch back to encoder control for the rapid transfer.
+    public void runNectarPickup() {
+        rampTo(MAX_MOTOR_POWER, false);
+    }
+
     private void rampTo(double motorTargetPower) {
+        rampTo(motorTargetPower, teleOpPidf);
+    }
+
+    private void rampTo(double motorTargetPower, boolean usePidf) {
         requestedForward = motorTargetPower > 0 ? motorTargetPower : 1.0;
         long now = System.nanoTime();
         double dt = (now - lastUpdateTime) / 1e9;
         lastUpdateTime = now;
 
         double maxChange = RAMP_RATE * dt;
-        if (teleOpPidf) {
+        if (usePidf) {
             // Never skip the ramp after an idle period or a delayed control loop.
             dt = Math.min(dt, 0.04);
             if (motorTargetPower * currentPower < 0) motorTargetPower = 0;
@@ -188,7 +205,7 @@ public class intake {
             currentPower += Math.copySign(maxChange, difference);
         }
         // Keep manual reverse power-controlled, including their ramp back to zero.
-        boolean useVelocity = teleOpPidf && currentPower >= 0;
+        boolean useVelocity = usePidf && currentPower >= 0;
         if (useVelocity != velocityMode) setVelocityMode(useVelocity);
         targetTps = useVelocity ? currentPower * TELEOP_TARGET_TPS : 0;
         if (useVelocity) {

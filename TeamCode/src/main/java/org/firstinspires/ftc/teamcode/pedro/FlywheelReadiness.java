@@ -135,9 +135,27 @@ public final class FlywheelReadiness {
         return Math.max(0, target - trim);
     }
 
-    // Qualify only the first ball in TeleOp. The wheel can regain speed
-    // under load without cycling the blocker. Auto retains trialFeed limits.
+    private static final long TRANSFER_SETTLE_NS = 150_000_000L;
+    private long transferSince;
+    private boolean slowingTransfer;
+
+    // Start slowing on the driver's request so the delay overlaps spin-up and aiming.
+    // Keep the transfer slow during a speed recovery, but recheck all feed interlocks.
+    public boolean rapidDriverFeed(boolean requested, boolean permitted, double target,
+                                   double measured, long now, boolean moving) {
+        if (requested && !slowingTransfer) transferSince = now;
+        slowingTransfer = requested;
+        return trialFeed(requested && !transferSettling(now) && permitted, target, measured, now, moving);
+    }
+
+    public boolean transferSettling(long now) {
+        return slowingTransfer && now - transferSince < TRANSFER_SETTLE_NS;
+    }
+
+    // Qualify only the first ball in paired TeleOp. The wheel can regain speed
+    // under load between timed pulses.
     public boolean driverFeed(boolean requested, double target, double measured, long now, boolean moving) {
+        slowingTransfer = false;
         if (!requested || !Double.isFinite(target) || target <= 0
                 || !Double.isFinite(measured) || measured < 100) {
             return trialFeed(false, target, measured, now, moving);

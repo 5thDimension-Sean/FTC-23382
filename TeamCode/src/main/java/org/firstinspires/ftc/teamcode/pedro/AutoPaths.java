@@ -55,9 +55,30 @@ public enum AutoPaths {
         return audience3Tip(point(33, 7), 11, 46.5, 127);
     }
 
-    Path[] nectar3Tip(Pose home) {
-        // Face -X into the garden, then +Y toward the flower (left is -X).
-        return audience3Tip(home, 8.0, 44, 128);
+    Path[] nectar2Tip(Pose home) {
+        // Blend the return into the crossing. Keep the tested pickup and loader offsets.
+        Pose pickup = point(8, 7), shot = point(37, 120), square = point(44, 121);
+        Pose left = point(21, 47);
+        return new Path[] {
+            Paths.line(home, pickup).constant(angle(180)),
+            Paths.curve(pickup, point(31, 7), point(23, 97), shot)
+                    .heading(easedTurn(180, 90)),
+            Paths.line(shot, square).constant(angle(90))
+                    .with(Constants.foresightConfig.maxPathSpeed.at(.45)),
+            Paths.line(square, point(44, 128)).constant(angle(90)),
+            Paths.line(left, point(14.5, 47)).constant(angle(180))
+        };
+    }
+
+    // Start at the measured clearance point after backing straight off each flower.
+    Path nectarLeftApproach(Pose clear) {
+        return Paths.curve(clear, point(11, 108), point(32, 57), point(21, 47))
+                .heading(easedTurn(90, 180));
+    }
+
+    Path nectarLeftShot(Pose clear) {
+        return Paths.curve(clear, point(34, 47), point(20, 96), point(37, 120))
+                .heading(easedTurn(180, 270));
     }
 
     private Path[] audience3Tip(Pose home, double gardenX, double flowerX, double flowerY) {

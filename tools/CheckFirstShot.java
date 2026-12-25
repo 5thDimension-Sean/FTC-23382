@@ -10,6 +10,18 @@ public class CheckFirstShot {
 
     public static void main(String[] args) {
         long ms = 1_000_000L;
+        FlywheelReadiness rapid = new FlywheelReadiness();
+        check(!rapid.rapidDriverFeed(true, true, 1440, 1440, 0, false));
+        check(!rapid.rapidDriverFeed(true, true, 1440, 1440, 149*ms, false));
+        check(rapid.rapidDriverFeed(true, true, 1440, 1440, 150*ms, false));
+        check(rapid.rapidDriverFeed(true, true, 1440, 1440, 1200*ms, false));
+        check(!rapid.rapidDriverFeed(true, true, 1440, 1200, 1210*ms, false));
+        check(!rapid.rapidDriverFeed(true, true, 1440, 1340, 1250*ms, false));
+        check(rapid.rapidDriverFeed(true, true, 1440, 1440, 1320*ms, false));
+        check(!rapid.rapidDriverFeed(true, false, 1440, 1440, 1330*ms, false));
+        check(!rapid.rapidDriverFeed(false, true, 1440, 1440, 1340*ms, false));
+        check(!rapid.rapidDriverFeed(true, true, 1440, 1440, 1350*ms, false));
+        check(rapid.rapidDriverFeed(true, true, 1440, 1440, 1500*ms, false));
         FlywheelReadiness r = new FlywheelReadiness();
         check(r.burstTarget(1440, 800) == 1420);
         check(!r.trialFeed(true, 1420, 800, 0, false));

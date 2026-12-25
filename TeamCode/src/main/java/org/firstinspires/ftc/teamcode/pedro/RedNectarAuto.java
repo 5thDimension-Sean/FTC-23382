@@ -8,7 +8,6 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
 import com.pedropathing.paths.Path;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
-import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.util.RobotLog;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
@@ -18,8 +17,14 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.ChainMatchloader;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 
-@Autonomous(name = "Red 3 tip Nectar", group = "Test", preselectTeleOp = "23382 Teleop")
-public final class Red3TipNectar extends OpMode {
+/** Shared hardware and Pedro route for the paired and rapid Red Nectar autos. */
+public abstract class RedNectarAuto extends OpMode {
+    private final boolean rapid;
+
+    protected RedNectarAuto(boolean rapid) {
+        this.rapid = rapid;
+    }
+
     private static final Pose HOME = new Pose(31.5, 6.5, Math.PI);
     private static final double PRELOAD_LEFT_DEG = 6.0;
     // From behind the turret, -1.75 degrees is about one inch right at 32.7 inches.
@@ -30,15 +35,15 @@ public final class Red3TipNectar extends OpMode {
     private final AimField aimField = new AimField();
     private Follower drive;
     private GoBildaPinpointDriver pinpoint;
-    private static final Pose RED_PARK = new Pose(11, 110, Math.PI / 2);
+    private static final Pose RED_PARK = new Pose(10.62, 117.87, 3 * Math.PI / 2);
     private final NectarControl sensors = new NectarControl();
     private long nextBattery;
     private double volts = Double.NaN, appliedF = Constants.TURRET_FLYWHEEL_KF;
-    private Path exitFlower, park;
+    private Path exitFlower, park, squareUp, leftApproach, leftIntake, leftShot;
     private Path garden, backUp, reenter, cross, flower, flowerBack, flowerReturn;
     private boolean retryEnabled;
     private long nextSample, nextAimLog;
-    private long nextShotLog, nextDriveLog;
+    private long nextShotLog, nextDriveLog, brakeStarted;
     private int preloadTrimTps = -30;
     private GardenTestSequence test;
     private boolean initialized, stopped;
@@ -50,7 +55,8 @@ public final class Red3TipNectar extends OpMode {
         Constants.selectedTeam = Constants.colorRight;
         Scheduler.reset();
         matchLoader.init(hardwareMap);
-        roller.init(hardwareMap);
+        if (rapid) roller.initTeleOp(hardwareMap);
+        else roller.init(hardwareMap);
         gun.init(hardwareMap);
         initialized = true;
         roller.stop();
@@ -61,19 +67,21 @@ public final class Red3TipNectar extends OpMode {
         drive.setPose(HOME);
         drive.update();
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
-        Path[] route = AutoPaths.RED.nectar3Tip(HOME);
+        Path[] route = AutoPaths.RED.nectar2Tip(HOME);
         // Pedro 3.0.2 limits acceleration from measured speed each loop. At rest
         // that can repeatedly request less than breakaway power. Cap speed instead.
         garden = route[0];
         cross = route[1].with(Constants.foresightConfig.maxPathSpeed.at(1.0));
-        flower = route[2]; // Forward speed is capped per update, including the return.
+        squareUp = route[2];
+        flower = route[3];
+        leftIntake = route[4]; // Forward speed is capped per update, including the return.
         Pose pickup = garden.endPose();
         Pose retreat = new Pose(pickup.x() + 4, pickup.y(), Math.PI);
         backUp = Paths.line(pickup, retreat).constant(Math.PI)
                 .with(Constants.foresightConfig.maxPathSpeed.at(.30));
         reenter = Paths.line(retreat, pickup).constant(Math.PI)
                 .with(Constants.foresightConfig.maxPathSpeed.at(.22));
-        retryEnabled = GardenTestSequence.DEFAULT_RETRY_ENABLED;
+        retryEnabled = !rapid && GardenTestSequence.DEFAULT_RETRY_ENABLED;
     }
 
     private void aim(Pose pose) {
@@ -83,12 +91,13 @@ public final class Red3TipNectar extends OpMode {
     }
 
     @Override public void init_loop() {
-        if (gamepad1.aWasPressed()) retryEnabled = !retryEnabled;
+        if (!rapid && gamepad1.aWasPressed()) retryEnabled = !retryEnabled;
         int step = (gamepad1.dpadUpWasPressed() ? 1 : 0) - (gamepad1.dpadDownWasPressed() ? 1 : 0);
         preloadTrimTps = Math.max(-100, Math.min(0, preloadTrimTps + 20 * step));
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
         telemetry.addData("Preload G1 D-pad up/down", "%.0f TPS (%+d trim)", target, preloadTrimTps);
-        telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light or partial load" : "Log only");
+        if (rapid) telemetry.addLine("Preload 2+2 | rapid garden and flowers | direct garden exit | one retry per unconfirmed flower");
+        else telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light or partial load" : "Log only");
         drive.localizer.update();
         aim(HOME);
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
@@ -97,19 +106,20 @@ public final class Red3TipNectar extends OpMode {
             testingLoader = gamepad1.x;
             if (testingLoader) matchLoader.down();
             else matchLoader.stow();
-            RobotLog.ii("Red3Test", "INIT loader command=%.4f port=%d pwm=%b",
+            RobotLog.ii("Red2Test", "INIT loader command=%.4f port=%d pwm=%b",
                     matchLoader.position(), matchLoader.port(), matchLoader.pwmEnabled());
         }
         telemetry.addData("Loader test: hold G1 X down, release to stow", "command %.4f / port %d",
                 matchLoader.position(), matchLoader.port());
         telemetry.addData("Pose", drive.pose());
-        telemetry.addLine("2+2 > garden 40% to 22% > loader down mid-cross > 2+2 > flower retry > 2+2 > red park");
+        telemetry.addLine("Garden 100% to 22% > cross 100% > shoot > top flower > shoot > left if clear by 20.5s > shoot > park");
     }
 
     @Override public void start() {
         Constants.setTeleOpAutoAlliance(Constants.colorRight);
         matchLoader.drive();
-        test = new GardenTestSequence(System.nanoTime(), retryEnabled, Constants.FLYWHEEL_MIN_FEED_TPS);
+        test = rapid ? GardenTestSequence.rapidTwoTip(System.nanoTime(), Constants.FLYWHEEL_MIN_FEED_TPS)
+                : new GardenTestSequence(System.nanoTime(), retryEnabled, Constants.FLYWHEEL_MIN_FEED_TPS, true);
         resetRuntime();
     }
 
@@ -127,7 +137,10 @@ public final class Red3TipNectar extends OpMode {
             case BACK_UP: return backUp;
             case REENTER: return reenter;
             case CROSS: return cross;
-            case FLOWER_IN: return flower;
+            case SQUARE_UP: return squareUp;
+            case LEFT_APPROACH: return leftApproach;
+            case LEFT_SHOT_RETURN: return leftShot;
+            case FLOWER_IN: return test.leftFlower() ? leftIntake : flower;
             case FLOWER_BACK: return flowerBack;
             case FLOWER_RETURN: return flowerReturn;
             case EXIT_FLOWER: return exitFlower;
@@ -149,7 +162,12 @@ public final class Red3TipNectar extends OpMode {
                 getRuntime(), left, right, l, r, age, test.lightLoad(now), test.possiblePartial(now), test.likelyEmpty(now));
     }
 
-    // The red table opening is behind the chassis at the end of the approach.
+    private Path flowerGoal(Stage stage) {
+        if (!test.leftFlower()) return flower;
+        return stage == Stage.FLOWER_SHOT ? leftShot : leftIntake;
+    }
+
+    // Both table shots use the same opening, with different chassis headings.
     // Track it from the actual pivot, without motion lead or a fallback to the opposite row.
     private boolean aimFar(Pose pose, long now) {
         Pose pivot = Constants.turretPivot(pose);
@@ -175,7 +193,7 @@ public final class Red3TipNectar extends OpMode {
                 ? GardenTestSequence.gardenShotTps(range, pose.x(), pose.y())
                 : GardenTestSequence.flowerShotTps(range, pose.x(), pose.y());
         boolean flowerVolley = test.stage() == Stage.FLOWER_SHOT;
-        boolean onTarget = near(pose, (preparing || flowerVolley) ? flower.endPose() : cross.endPose())
+        boolean onTarget = near(pose, (preparing || flowerVolley) ? flowerGoal(test.stage()).endPose() : cross.endPose())
                 && still && Math.abs(error) <= 1;
         boolean live = upright && (!acquiring || tableAim.settled(now));
         boolean aligned = flowerVolley
@@ -188,7 +206,7 @@ public final class Red3TipNectar extends OpMode {
         telemetry.addData("Table aim", "upright=%b still=%b command error=%.1f", upright, still, error);
         if (now >= nextAimLog || (test.open() && !aligned)) {
             nextAimLog = now + 100_000_000L;
-            RobotLog.ii("Red3Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f tagError=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d confirmed=%b error=%.2f held=%b",
+            RobotLog.ii("Red2Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f tagError=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d confirmed=%b error=%.2f held=%b",
                     pose, range, angle, gun.commandedAngleDegrees(), tableAim.trim(), tableAim.residual(), gun.getFlywheelVelocity(), target, upright, still, test.pulses(), gun.tagConfirmed(), error, aligned && !live);
         }
         return aligned;
@@ -232,7 +250,8 @@ public final class Red3TipNectar extends OpMode {
             Pose end = path.endPose();
             double dx = end.x() - current.x(), dy = end.y() - current.y();
             speedCap = before == Stage.GARDEN ? GardenTestSequence.gardenSpeed(Math.hypot(dx, dy))
-                    : test.flowerSpeed(System.nanoTime(), dy, dx, headingErrorDeg(current, end));
+                    : test.flowerSpeed(System.nanoTime(), test.leftFlower() ? -dx : dy,
+                            test.leftFlower() ? dy : dx, headingErrorDeg(current, end));
             Modifier cap = Constants.foresightConfig.maxPathSpeed.at(speedCap);
             cap.apply();
             try { drive.update(); } finally { cap.revert(); }
@@ -243,58 +262,49 @@ public final class Red3TipNectar extends OpMode {
         boolean ready = device == GoBildaPinpointDriver.DeviceStatus.READY
                 && Double.isFinite(pose.x() + pose.y() + pose.heading());
         if (ready != wasReady) {
-            RobotLog.ii("Red3Test", "stage=%s pinpoint=%s ready=%b pose=%s", before, device, ready, pose);
+            RobotLog.ii("Red2Test", "stage=%s pinpoint=%s ready=%b pose=%s", before, device, ready, pose);
             wasReady = ready;
             if (!ready) tableAim.reset(before == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
         }
         long nowNs = System.nanoTime();
         boolean flowerLeg = before == Stage.FLOWER_IN || before == Stage.FLOWER_BACK
                 || before == Stage.FLOWER_RETURN;
-        boolean recoverable = flowerLeg || before == Stage.FLOWER_FINISH || before == Stage.FLOWER_COLLECT
-                || before == Stage.FAR_CLEAR || before == Stage.CLEAR_SHOT || before == Stage.FLOWER_CLEAR
-                || before == Stage.EXIT_FLOWER || before == Stage.PARK;
-        if (recoverable && (paused || (!ready && device == GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ))) {
+        boolean recoverable = moving || before == Stage.COLLECT || before == Stage.FLOWER_FINISH
+                || before == Stage.FLOWER_COLLECT || before == Stage.FAR_CLEAR
+                || before == Stage.CLEAR_SHOT || before == Stage.FLOWER_CLEAR;
+        if (recoverable && (paused || !ready)) {
             Velocity v = drive.velocity();
             if (sensors.waitForPose(nowNs, ready, Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4))) {
                 if (!paused) {
-                    drive.stop();
+                    brakeStarted = nowNs;
+                    // Preserve Pedro's active curve and progress. Only update the localizer while braked.
                     drive.drivetrain.stop(true);
                     roller.stop();
                     gun.moveBlocker("close");
                     gun.setFlywheelVelocity(0);
                 }
                 telemetry.addData("Braked for Pinpoint", device);
-                if (sensors.expired(nowNs) || getRuntime() >= 29.5) {
-                    test.stop("Pinpoint recovery deadline");
-                    RobotLog.ww("Red3Test", "%s", test.reason());
+                if (getRuntime() >= 29.5) {
+                    test.stop("auto deadline");
+                    RobotLog.ww("Red2Test", "%s", test.reason());
                     stopOutputs();
                 }
                 return;
             }
-            RobotLog.ii("Red3Test", "Pinpoint recovered %s pose=%s", before, pose);
-            if (moving && !near(pose, path.endPose())) {
-                Pose end = path.endPose();
-                if (Math.abs(headingErrorDeg(pose, end)) > 8 || Math.hypot(end.x()-pose.x(), end.y()-pose.y())
-                        > (before == Stage.PARK ? 42 : 10)) {
-                    test.stop("unexpected pose after Pinpoint recovery");
-                    stopOutputs();
-                    return;
-                }
-                drive.follow(Paths.line(pose, end).constant(Math.PI / 2)
-                        .with(Constants.foresightConfig.maxPathSpeed.at(before == Stage.PARK ? 1.0 : .20)));
-            }
+            RobotLog.ii("Red2Test", "Pinpoint recovered %s pose=%s", before, pose);
+            test.resumeAfterBrake(nowNs - brakeStarted);
         }
-        if (moving && System.nanoTime() >= nextDriveLog) {
-            nextDriveLog = System.nanoTime() + 200_000_000L;
-            RobotLog.ii("Red3Drive", "t=%.3f stage=%s pose=%s remaining=%.2f busy=%b loopCap=%s drive=%s",
+        if (moving && nowNs >= nextDriveLog) {
+            nextDriveLog = nowNs + 250_000_000L;
+            RobotLog.ii("Red2Drive", "t=%.3f stage=%s pose=%s remaining=%.2f busy=%b loopCap=%s",
                     getRuntime(), before, pose, Math.hypot(path.endPose().x() - pose.x(), path.endPose().y() - pose.y()),
-                    drive.isBusy(), speedCap > 0 ? Double.toString(speedCap) : "path", drive.drivetrain.debug());
+                    drive.isBusy(), speedCap > 0 ? Double.toString(speedCap) : "path");
         }
         double speed = gun.getFlywheelVelocity();
         if (before == Stage.COLLECT || before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH) samplePickup(System.nanoTime());
         if (getRuntime() >= 29.5) test.stop("auto deadline");
         double headingError = Math.toDegrees(Math.IEEEremainder(pose.heading() - HOME.heading(), 2 * Math.PI));
-        boolean aligned = (before == Stage.FAR_SHOT || before == Stage.FLOWER_FINISH || before == Stage.FLOWER_SHOT)
+        boolean aligned = (before == Stage.FAR_SHOT || (before == Stage.FLOWER_FINISH && !test.leftFlower()) || before == Stage.FLOWER_SHOT)
                 ? ready && aimFar(pose, System.nanoTime()) : Math.abs(headingError) <= 8;
         // Check the starting location before authorizing the route.
         if (before == Stage.WAIT_PINPOINT) aligned &= Math.hypot(pose.x()-HOME.x(), pose.y()-HOME.y()) <= 1.25;
@@ -311,39 +321,61 @@ public final class Red3TipNectar extends OpMode {
         if (before == Stage.CROSS && ready && drive.isBusy()) {
             test.crossingPosition(pose.y(), garden.endPose().y(), cross.endPose().y());
         }
+        if (before == Stage.LEFT_APPROACH && ready) test.leftPosition(pose.y());
         Path goalPath = path;
         if (before == Stage.FAR_SHOT || before == Stage.FAR_CLEAR) goalPath = cross;
         if (before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH
-                || before == Stage.FLOWER_SHOT) goalPath = flower;
+                || before == Stage.FLOWER_SHOT) goalPath = flowerGoal(before);
         long sampleTime = System.nanoTime();
-        boolean atGoal = goalPath != null && near(pose, goalPath.endPose());
+        boolean atGoal = false;
         boolean done = false;
-        if (moving && ready && test.stage() != Stage.STOPPED) {
-            Pose end = path.endPose();
+        if (goalPath != null && ready && test.stage() != Stage.STOPPED) {
+            Pose end = goalPath.endPose();
             double miss = Math.hypot(end.x() - pose.x(), end.y() - pose.y());
             double turn = headingErrorDeg(pose, end);
-            boolean correcting = test.correcting();
-            // A cancelled follower cannot tell us whether the interrupted path finished.
-            done = (paused && atGoal) || test.endpointDone(sampleTime, paused || drive.isBusy(), miss, turn);
-            if (!correcting && test.correcting()) {
-                RobotLog.ii("Red3Test", "Pedro correction %s miss=%.3f heading=%.2f", before, miss, turn);
-                drive.hold(end);
+            atGoal = test.nearGoal(miss, turn);
+            if (before == Stage.FLOWER_IN || before == Stage.FLOWER_RETURN) {
+                double lateral = test.leftFlower() ? pose.y() - end.y() : pose.x() - end.x();
+                atGoal &= Math.abs(lateral) <= .75;
             }
-            if (test.correcting()) telemetry.addData("Pedro correction", "%.2f in / %.1f deg", miss, turn);
-            if (done) RobotLog.ii("Red3Test", "endpoint %s miss=%.3f heading=%.2f corrected=%b accepted=%b",
-                    before, miss, turn, test.correcting(), atGoal);
-        }
-        if (ready && !done && flowerLeg) {
-            Velocity v = drive.velocity();
-            Pose end = path.endPose();
-            double distance = Math.hypot(end.x() - pose.x(), end.y() - pose.y());
-            done = test.settledFlower(sampleTime, atGoal ? distance : Double.POSITIVE_INFINITY,
-                    Math.hypot(v.vx, v.vy), Math.toDegrees(v.omega));
-            if (done) RobotLog.ii("Red3Test", "settled %s while busy remaining=%.2f", before, distance);
+            if (moving) {
+                boolean correcting = test.correcting();
+                done = test.endpointDone(drive.isBusy(), atGoal);
+                if ((correcting || (flowerLeg && done) || before == Stage.SQUARE_UP || before == Stage.LEFT_APPROACH
+                        || before == Stage.LEFT_SHOT_RETURN || before == Stage.CROSS) && atGoal) {
+                    // Do not advance while coasting through the arrival window.
+                    Velocity v = drive.velocity();
+                    atGoal = done = Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4);
+                } else if (!done && (flowerLeg || (atGoal && before != Stage.EXIT_FLOWER && before != Stage.PARK))) {
+                    Velocity v = drive.velocity();
+                    double speedIn = Math.hypot(v.vx, v.vy);
+                    double turnRate = Math.toDegrees(v.omega);
+                    done = flowerLeg ? test.settledFlower(sampleTime, atGoal ? miss : Double.POSITIVE_INFINITY, speedIn, turnRate)
+                            : speedIn < 2 && Math.abs(turnRate) < 4;
+                }
+                if (rapid && before == Stage.FLOWER_IN) {
+                    Velocity v = drive.velocity();
+                    double dx = end.x() - pose.x(), dy = end.y() - pose.y();
+                    if (test.shortContact(sampleTime, test.leftFlower() ? -dx : dy, test.leftFlower() ? dy : dx,
+                            turn, Math.hypot(v.vx, v.vy), Math.toDegrees(v.omega))) done = true;
+                }
+                if (!done && !correcting && test.correcting()) {
+                    RobotLog.ii("Red2Test", "Pedro correction %s miss=%.3f heading=%.2f", before, miss, turn);
+                    // Use Pedro's reduced translation and yaw gains for larger corrections.
+                    drive.hold(end, miss > 3 || Math.abs(turn) > 8);
+                }
+                if (test.correcting()) telemetry.addData("Pedro correction", "%.2f in / %.1f deg", miss, turn);
+                if (done) RobotLog.ii("Red2Test", "endpoint %s miss=%.3f heading=%.2f corrected=%b accepted=%b",
+                        before, miss, turn, test.correcting(), atGoal);
+            }
         }
         test.update(sampleTime, ready, aligned, target, speed, done, atGoal);
         Stage stage = test.stage();
-        if (stage != before) RobotLog.ii("Red3Test", "%s -> %s pose=%s pulses=%d %s",
+        if (rapid && (stage != before || wasOpen != test.open()))
+            RobotLog.ii("NectarRapid", "%s -> %s left=%b open=%b feedMs=%d loaded=%b empty=%b",
+                    before, stage, test.leftFlower(), test.open(), test.feedMs(),
+                    test.flowerLoaded(sampleTime), test.likelyEmpty(sampleTime));
+        if (stage != before) RobotLog.ii("Red2Test", "%s -> %s pose=%s pulses=%d %s",
                 before, stage, pose, test.pulses(), test.reason());
         if (stage == Stage.STOPPED) {
             stopOutputs();
@@ -353,51 +385,60 @@ public final class Red3TipNectar extends OpMode {
         if (wasDown && !test.loaderDown()) matchLoader.drive();
         if (!wasDown && test.loaderDown()) {
             matchLoader.down();
-            RobotLog.ii("Red3Test", "loader down during CROSS command=%.4f port=%d pwm=%b pose=%s toShot=%.2f",
-                    matchLoader.position(), matchLoader.port(), matchLoader.pwmEnabled(), pose,
-                    Math.hypot(pose.x()-cross.endPose().x(), pose.y()-cross.endPose().y()));
+            RobotLog.ii("Red2Test", "loader down stage=%s command=%.4f port=%d pwm=%b pose=%s",
+                    stage, matchLoader.position(), matchLoader.port(), matchLoader.pwmEnabled(), pose);
         }
         if (stage != before) {
-            if (!done && flowerLeg) {
-                RobotLog.ii("Red3Test", "flower timeout recovery %s -> %s pose=%s", before, stage, pose);
-            }
             // Use the measured contact point instead of assuming the drive reached Y=128.
             if (stage == Stage.EXIT_FLOWER) {
                 // Retract the loader only after reversing clear of the flower.
-                Pose clear = new Pose(pose.x(), pose.y() - 8, Math.PI / 2);
-                exitFlower = Paths.line(pose, clear).constant(Math.PI / 2)
+                Pose clear = test.leftFlower() ? new Pose(pose.x() + 8, pose.y(), Math.PI)
+                        : new Pose(pose.x(), pose.y() - 8, Math.PI / 2);
+                exitFlower = Paths.line(pose, clear).constant(clear.heading())
                         .with(Constants.foresightConfig.maxPathSpeed.at(.40));
+            } else if (stage == Stage.LEFT_APPROACH) {
+                leftApproach = AutoPaths.RED.nectarLeftApproach(pose);
+            } else if (stage == Stage.LEFT_SHOT_RETURN) {
+                leftShot = AutoPaths.RED.nectarLeftShot(pose);
             } else if (stage == Stage.PARK) {
-                park = Paths.line(pose, RED_PARK).constant(Math.PI / 2)
+                park = Paths.line(pose, RED_PARK).constant(test.leftFlower() ? RED_PARK.heading() : Math.PI / 2)
                         .with(Constants.foresightConfig.maxPathSpeed.at(1.0));
             } else if (stage == Stage.FLOWER_BACK) {
-                Pose pullback = new Pose(pose.x(), pose.y() - 3, Math.PI / 2);
-                flowerBack = Paths.line(pose, pullback).constant(Math.PI / 2)
-                        .with(Constants.foresightConfig.maxPathSpeed.at(.20));
+                double back = GardenTestSequence.FLOWER_PULLBACK_IN;
+                Pose pullback = test.leftFlower() ? new Pose(pose.x() + back, pose.y(), Math.PI)
+                        : new Pose(pose.x(), pose.y() - back, Math.PI / 2);
+                flowerBack = Paths.line(pose, pullback).constant(pullback.heading())
+                        .with(Constants.foresightConfig.maxPathSpeed.at(GardenTestSequence.FLOWER_BACK_SPEED));
             } else if (stage == Stage.FLOWER_RETURN) {
-                flowerReturn = Paths.line(pose, flower.endPose()).constant(Math.PI / 2);
+                Pose contact = flowerGoal(stage).endPose();
+                flowerReturn = Paths.line(pose, contact).constant(contact.heading());
             }
             if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {
-                RobotLog.ii("Red3Test", "loader hold command=%.4f pwm=%b", matchLoader.position(), matchLoader.pwmEnabled());
+                RobotLog.ii("Red2Test", "loader hold command=%.4f pwm=%b", matchLoader.position(), matchLoader.pwmEnabled());
             }
-            if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_FINISH) {
+            if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_FINISH || stage == Stage.LEFT_SHOT_RETURN
+                    || (rapid && stage == Stage.FLOWER_SHOT && before == Stage.FLOWER_COLLECT)) {
                 tableAim.reset(stage == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
             }
             if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_COLLECT
-                    || stage == Stage.FLOWER_FINISH) {
+                    || stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT) {
                 drive.stop();
                 drive.drivetrain.stop(true);
-                if (stage == Stage.FAR_SHOT) {
+                if (stage == Stage.FAR_SHOT || (stage == Stage.FLOWER_SHOT && test.leftFlower())) {
                     target = test.feedFloor();
                     gun.pauseTargeting();
                 }
-            } else if (pathFor(stage) != null) drive.follow(pathFor(stage));
+            } else {
+                Path next = pathFor(stage);
+                // Scope the override to this route, including dynamically built legs.
+                if (next != null) drive.follow(next.with(Constants.foresightConfig.timeoutConstraint.at(Double.POSITIVE_INFINITY)));
+            }
         }
         boolean preload = stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT;
         if (preload) {
             if (before != Stage.PRELOAD) aim(pose);
             if (!wasOpen && test.open()) {
-                RobotLog.ii("Red3Preload", "ball=%d pose=%s turretCmd=%.2f trim=%.1f upright=%b actual=%.0f target=%.0f",
+                RobotLog.ii("Red2Preload", "ball=%d pose=%s turretCmd=%.2f trim=%.1f upright=%b actual=%.0f target=%.0f",
                         test.pulses()+1, pose, gun.commandedAngleDegrees(), PRELOAD_LEFT_DEG,
                         gun.isHiveCellUpright(true), speed, target);
             }
@@ -415,21 +456,27 @@ public final class Red3TipNectar extends OpMode {
             long now = System.nanoTime();
             if (now >= nextShotLog || wasOpen != test.open() || stage != before) {
                 nextShotLog = now + 100_000_000L;
-                RobotLog.ii("Red3Test", "t=%.3f stage=%s actual=%.0f target=%.0f setpoint=%.0f minimum=%.0f aligned=%b open=%b pulses=%d volts=%.2f kF=%.2f check=%s",
+                RobotLog.ii("Red2Test", "t=%.3f stage=%s actual=%.0f target=%.0f setpoint=%.0f minimum=%.0f aligned=%b open=%b pulses=%d volts=%.2f kF=%.2f check=%s",
                         getRuntime(), stage, speed, target, gun.flywheelSetpointTps(),
                         test.feedFloor(), aligned, test.open(), test.pulses(), volts, appliedF, test.status());
             }
         }
-        if (test.intakeRunning()) roller.setPowerGradual(1);
-        else roller.stop();
+        if (!test.intakeRunning()) roller.stop();
+        else if (test.rapidTransfer()) roller.runCompetitionFeed(true, false, false, true);
+        else if (rapid) roller.runNectarPickup();
+        else roller.setPowerGradual(1);
         telemetry.addData("Stage", stage);
+        telemetry.addData("Flower", test.leftFlower() ? "Left" : "Top");
         telemetry.addData("Chain loader", "%.4f", matchLoader.position());
-        telemetry.addData("Garden retry", retryEnabled ? "Enabled" : "Log only");
+        if (!rapid) telemetry.addData("Garden retry", retryEnabled ? "Enabled" : "Log only");
+        else if (test.rapidTransfer()) telemetry.addData("Rapid transfer", "%.0f TPS / %d ms open", roller.targetTicksPerSecond(), test.feedMs());
         telemetry.addData("Intake load", "%.2f A / %s", roller.leftCurrentAmps() + roller.rightCurrentAmps(),
                 test.lightLoad(System.nanoTime()) ? "Light" : "Unconfirmed");
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         telemetry.addData("Pose", pose);
-        if (stage == Stage.PARK || stage == Stage.EXIT_FLOWER) telemetry.addData("Red park", RED_PARK);
+        if (stage == Stage.PARK) telemetry.addData("Red park", park.endPose());
+        else if (rapid && preload) telemetry.addData("Preload 2+2", "%d/4", test.pulses());
+        else if (rapid) telemetry.addData("Pickup load confirmed", test.flowerLoaded(System.nanoTime()));
         else if (flowerShot) telemetry.addData("Flower pulses", "%d/4", test.pulses());
         else if (stage == Stage.CROSS) telemetry.addData("Loader command", test.loaderDown() ? "Down" : "Drive");
         else if (test.loaderDown() && !far) telemetry.addData("Flower feed", "Collecting, blocker closed");
