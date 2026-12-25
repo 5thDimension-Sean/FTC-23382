@@ -95,8 +95,12 @@ public class turret {
         stopFlywheel();
         flywheel.setDirection(DcMotor.Direction.REVERSE);
         flywheel.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        setAutoFlywheelFeedforward(Constants.TURRET_FLYWHEEL_KF);
+    }
+
+    public void setAutoFlywheelFeedforward(double kF) {
         flywheel.setVelocityPIDFCoefficients(Constants.TURRET_FLYWHEEL_KP, Constants.TURRET_FLYWHEEL_KI,
-                Constants.TURRET_FLYWHEEL_KD, Constants.TURRET_FLYWHEEL_KF);
+                Constants.TURRET_FLYWHEEL_KD, kF);
     }
 
     public void useTeleOpFlywheelGains() {
