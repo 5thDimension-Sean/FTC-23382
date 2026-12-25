@@ -308,7 +308,47 @@ public class CheckGardenTest {
         System.out.println("18:50 garden and flower underspeed rejection on all four pulses passed");
     }
 
+    private static void checkLowVoltageFlower() {
+        GardenTestSequence s = new GardenTestSequence(0,false,1400);
+        int t = 0;
+        while (t < 16000 && s.stage() != FLOWER_SHOT) {
+            if (s.stage()==CROSS) {
+                require(s.preSpinTps()==0);
+                s.crossingPosition(65,7,122);
+                require(s.preSpinTps()==1400);
+            }
+            if (s.stage()==FLOWER_COLLECT) require(s.preSpinTps()==1300);
+            if (s.stage()==FLOWER_FINISH) require(s.preSpinTps()==1440);
+            if (s.preSpinTps()>0) require(!s.open());
+            tick(s,t+=10,s.stage()==FAR_SHOT ? 1440 : 1420,true);
+        }
+        require(s.stage()==FLOWER_SHOT && !s.open());
+        s.flowerVoltage(10.55);
+        tick(s,t+10,1400,true);
+        tick(s,t+990,1420,true);
+        require(!s.open() && s.feedFloor()==1440);
+        tick(s,t+1000,1400,true);
+        require(!s.open() && s.feedFloor()==1420 && s.wheelCommand(1453,1400)==1453);
+        for (double v : new double[]{Double.NaN,0,12.3}) {
+            s.flowerVoltage(v);
+            tick(s,t+=1100,1420,true);
+            require(!s.open() && s.feedFloor()==1440);
+        }
+        s.flowerVoltage(10.55);
+        tick(s,t+=10,1480,true);
+        require(!s.open());
+        tick(s,t+=10,1420,true);
+        require(s.open());
+        tick(s,t+=100,1300,true);
+        tick(s,t+=500,1420,true);
+        require(!s.open() && s.pulses()==1 && s.feedFloor()==1440);
+        tick(s,t+=500,1420,true);
+        require(s.open());
+        System.out.println("Closed-gate spin-up, 10.55 V flower fallback and pulse recovery passed");
+    }
+
     public static void main(String[] args) {
+        checkLowVoltageFlower();
         NectarControl c = new NectarControl();
         require(c.feedforward(10)==10);
         c.sampleBattery(9);

@@ -108,7 +108,8 @@ public final class GardenTestSequence {
     }
 
     public double ceiling(double target) {
-        if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT || lastPair()) return feedFloor() + 20;
+        if (stage == Stage.FLOWER_SHOT) return minimumTps + 60;
+        if (stage == Stage.FAR_SHOT || lastPair()) return feedFloor() + 20;
         if (stage == Stage.PRELOAD) return minimumTps + 40;
         return target + 30;
     }
@@ -186,7 +187,29 @@ public final class GardenTestSequence {
         return lightSamples >= 4 && now - lastSample <= 150_000_000L
                 && lastSample - lightSince >= 200_000_000L;
     }
+    // Overlap spin-up with the last half of the crossing and the flower pickup.
+    // Only the shot stages can open the blocker.
+    public double preSpinTps() {
+        switch (stage) {
+            case CROSS: return deployed ? minimumTps : 0;
+            case FLOWER_IN:
+            case FLOWER_COLLECT:
+            case FLOWER_BACK: return minimumTps - 100;
+            case FLOWER_RETURN:
+            case FLOWER_FINISH: return minimumTps + 40;
+            default: return 0;
+        }
+    }
+
+    private boolean lowBattery, reducedFloor;
+    private long closedSince;
+
+    public void flowerVoltage(double volts) {
+        lowBattery = volts >= 8 && volts <= 11;
+    }
+
     public double feedFloor() {
+        if (stage == Stage.FLOWER_SHOT && reducedFloor) return minimumTps + 20;
         if (stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR) return minimumTps + 20;
         if (stage == Stage.FLOWER_SHOT || stage == Stage.FLOWER_CLEAR) return minimumTps + 40;
         return minimumTps;
@@ -244,6 +267,7 @@ public final class GardenTestSequence {
         if (next == Stage.FAR_SHOT || next == Stage.FLOWER_SHOT) {
             gate = PairBlocker.autonomous(PairBlocker.Mode.PAIRED);
             pulses = 0;
+            closedSince = now;
             readySince = -1;
         }
         flowerPushStart = correctingSince = settledSince = -1;
@@ -263,6 +287,10 @@ public final class GardenTestSequence {
                        boolean pathDone, boolean atGoal) {
         double elapsed = (now - since) * 1e-9;
         if (stage == Stage.STOPPED) return;
+        // At 10.55 V the flower wheel stalled one encoder step below the usual window.
+        // Wait for full recovery first. Never lower the requested speed or raise the ceiling.
+        reducedFloor = stage == Stage.FLOWER_SHOT && lowBattery && !open
+                && now - closedSince >= 1_000_000_000L;
         // A stationary, closed gate can wait out a transient Pinpoint fault.
         // Never continue a drive or an interrupted pulse on an uncertain pose.
         boolean table = stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT;
@@ -285,6 +313,7 @@ public final class GardenTestSequence {
         if (stage == Stage.FLOWER_SHOT && open && !shotAligned && localized && atGoal
                 && Double.isFinite(target) && target > 0 && Double.isFinite(measured) && measured >= 100) {
             gate.closeActivePulse(now);
+            closedSince = now;
             open = false;
             if (++pulses == 4) {
                 enter(Stage.FLOWER_CLEAR, now);
@@ -363,6 +392,7 @@ public final class GardenTestSequence {
                 boolean next = gate.update(true, target, measured, now, floor);
                 status = gate.phase();
                 if (pulses == 2 && !next && measured < floor) status = "recovery below feed speed";
+                if (open && !next) closedSince = now;
                 if (open && !next && ++pulses == 4) {
                     enter(stage == Stage.FLOWER_SHOT ? Stage.FLOWER_CLEAR
                             : stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.CLEAR_SHOT, now);

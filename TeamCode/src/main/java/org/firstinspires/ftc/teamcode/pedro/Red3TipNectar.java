@@ -30,7 +30,7 @@ public final class Red3TipNectar extends OpMode {
     private final AimField aimField = new AimField();
     private Follower drive;
     private GoBildaPinpointDriver pinpoint;
-    private static final Pose RED_PARK = new Pose(11, 108, Math.PI / 2);
+    private static final Pose RED_PARK = new Pose(11, 110, Math.PI / 2);
     private final NectarControl sensors = new NectarControl();
     private long nextBattery;
     private double volts = Double.NaN, appliedF = Constants.TURRET_FLYWHEEL_KF;
@@ -161,7 +161,8 @@ public final class Red3TipNectar extends OpMode {
         Velocity v = drive.velocity();
         boolean still = Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4);
         // Sample before issuing a new servo command. The lens turns with the turret.
-        boolean acquiring = (test.pulses() == 0 && !test.open()) || test.reacquireTags(now);
+        boolean preparing = test.stage() == Stage.FLOWER_FINISH;
+        boolean acquiring = preparing || (test.pulses() == 0 && !test.open()) || test.reacquireTags(now);
         if (acquiring && tableAim.canSample(still && upright, gun.commandedAngleDegrees(), now)) {
             gun.observeRedTable(tableAim, pivot, goal, now);
         }
@@ -174,7 +175,7 @@ public final class Red3TipNectar extends OpMode {
                 ? GardenTestSequence.gardenShotTps(range, pose.x(), pose.y())
                 : GardenTestSequence.flowerShotTps(range, pose.x(), pose.y());
         boolean flowerVolley = test.stage() == Stage.FLOWER_SHOT;
-        boolean onTarget = near(pose, flowerVolley ? flower.endPose() : cross.endPose())
+        boolean onTarget = near(pose, (preparing || flowerVolley) ? flower.endPose() : cross.endPose())
                 && still && Math.abs(error) <= 1;
         boolean live = upright && (!acquiring || tableAim.settled(now));
         boolean aligned = flowerVolley
@@ -203,9 +204,11 @@ public final class Red3TipNectar extends OpMode {
             }
             sensors.sampleBattery(volts);
         }
-        // Only retune the garden volley. Keep the encoder targets independent of voltage.
+        // Compensate both table volleys, including their closed-gate spin-up.
         double nominal = Constants.TURRET_FLYWHEEL_KF;
-        double desired = stage == Stage.FAR_SHOT ? sensors.feedforward(nominal) : nominal;
+        boolean table = stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT
+                || stage == Stage.FAR_CLEAR || stage == Stage.FLOWER_CLEAR || test.preSpinTps() > 0;
+        double desired = table ? sensors.feedforward(nominal) : nominal;
         if (!test.open() && (Math.abs(desired - appliedF) >= .15 || (desired == nominal && appliedF != nominal))) {
             gun.setAutoFlywheelFeedforward(desired);
             appliedF = desired;
@@ -278,7 +281,7 @@ public final class Red3TipNectar extends OpMode {
                     return;
                 }
                 drive.follow(Paths.line(pose, end).constant(Math.PI / 2)
-                        .with(Constants.foresightConfig.maxPathSpeed.at(before == Stage.PARK ? .55 : .20)));
+                        .with(Constants.foresightConfig.maxPathSpeed.at(before == Stage.PARK ? 1.0 : .20)));
             }
         }
         if (moving && System.nanoTime() >= nextDriveLog) {
@@ -291,7 +294,7 @@ public final class Red3TipNectar extends OpMode {
         if (before == Stage.COLLECT || before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH) samplePickup(System.nanoTime());
         if (getRuntime() >= 29.5) test.stop("auto deadline");
         double headingError = Math.toDegrees(Math.IEEEremainder(pose.heading() - HOME.heading(), 2 * Math.PI));
-        boolean aligned = (before == Stage.FAR_SHOT || before == Stage.FLOWER_SHOT)
+        boolean aligned = (before == Stage.FAR_SHOT || before == Stage.FLOWER_FINISH || before == Stage.FLOWER_SHOT)
                 ? ready && aimFar(pose, System.nanoTime()) : Math.abs(headingError) <= 8;
         // Check the starting location before authorizing the route.
         if (before == Stage.WAIT_PINPOINT) aligned &= Math.hypot(pose.x()-HOME.x(), pose.y()-HOME.y()) <= 1.25;
@@ -338,6 +341,7 @@ public final class Red3TipNectar extends OpMode {
                     Math.hypot(v.vx, v.vy), Math.toDegrees(v.omega));
             if (done) RobotLog.ii("Red3Test", "settled %s while busy remaining=%.2f", before, distance);
         }
+        test.flowerVoltage(volts);
         test.update(sampleTime, ready, aligned, target, speed, done, atGoal);
         Stage stage = test.stage();
         if (stage != before) RobotLog.ii("Red3Test", "%s -> %s pose=%s pulses=%d %s",
@@ -366,7 +370,7 @@ public final class Red3TipNectar extends OpMode {
                         .with(Constants.foresightConfig.maxPathSpeed.at(.40));
             } else if (stage == Stage.PARK) {
                 park = Paths.line(pose, RED_PARK).constant(Math.PI / 2)
-                        .with(Constants.foresightConfig.maxPathSpeed.at(.70));
+                        .with(Constants.foresightConfig.maxPathSpeed.at(1.0));
             } else if (stage == Stage.FLOWER_BACK) {
                 Pose pullback = new Pose(pose.x(), pose.y() - 3, Math.PI / 2);
                 flowerBack = Paths.line(pose, pullback).constant(Math.PI / 2)
@@ -377,7 +381,7 @@ public final class Red3TipNectar extends OpMode {
             if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {
                 RobotLog.ii("Red3Test", "loader hold command=%.4f pwm=%b", matchLoader.position(), matchLoader.pwmEnabled());
             }
-            if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT) {
+            if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_FINISH) {
                 tableAim.reset(stage == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
             }
             if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_COLLECT
@@ -385,7 +389,7 @@ public final class Red3TipNectar extends OpMode {
                 drive.stop();
                 drive.drivetrain.stop(true);
                 if (stage == Stage.FAR_SHOT) {
-                    target = 0;
+                    target = test.feedFloor();
                     gun.pauseTargeting();
                 }
             } else if (pathFor(stage) != null) drive.follow(pathFor(stage));
@@ -401,12 +405,12 @@ public final class Red3TipNectar extends OpMode {
         }
         boolean far = stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
         boolean flowerShot = stage == Stage.FLOWER_SHOT || stage == Stage.FLOWER_CLEAR;
-        if (stage == Stage.FLOWER_SHOT && before != stage) target = 0;
-        double wheelCommand = preload || far || flowerShot ? test.wheelCommand(target, speed) : 0;
+        double wheelCommand = preload || far || flowerShot
+                ? test.wheelCommand(target, speed) : test.preSpinTps();
         battery(nowNs, stage);
         gun.setFlywheelVelocity(wheelCommand);
         gun.moveBlocker(test.open() ? "open" : "close");
-        if (preload || far || flowerShot) {
+        if (preload || far || flowerShot || test.preSpinTps() > 0) {
             telemetry.addData("Feed check", "%s / minimum %.0f TPS", test.status(), test.feedFloor());
             if (preload) telemetry.addData("Start heading error", "%+.1f deg / +/-8", headingError);
             long now = System.nanoTime();
