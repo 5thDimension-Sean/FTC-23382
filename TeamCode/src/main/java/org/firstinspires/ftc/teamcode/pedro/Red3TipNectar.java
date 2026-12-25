@@ -341,7 +341,6 @@ public final class Red3TipNectar extends OpMode {
                     Math.hypot(v.vx, v.vy), Math.toDegrees(v.omega));
             if (done) RobotLog.ii("Red3Test", "settled %s while busy remaining=%.2f", before, distance);
         }
-        test.flowerVoltage(volts);
         test.update(sampleTime, ready, aligned, target, speed, done, atGoal);
         Stage stage = test.stage();
         if (stage != before) RobotLog.ii("Red3Test", "%s -> %s pose=%s pulses=%d %s",
