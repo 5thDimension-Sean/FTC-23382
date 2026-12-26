@@ -67,7 +67,7 @@ public abstract class RedNectarAuto extends OpMode {
         drive.setPose(HOME);
         drive.update();
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
-        Path[] route = AutoPaths.RED.nectar2Tip(HOME);
+        Path[] route = AutoPaths.RED.nectar2Tip(HOME, rapid);
         // Pedro 3.0.2 limits acceleration from measured speed each loop. At rest
         // that can repeatedly request less than breakaway power. Cap speed instead.
         garden = route[0];
@@ -180,7 +180,7 @@ public abstract class RedNectarAuto extends OpMode {
         Velocity v = drive.velocity();
         boolean still = Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4);
         // Sample before issuing a new servo command. The lens turns with the turret.
-        boolean preparing = test.stage() == Stage.FLOWER_FINISH;
+        boolean preparing = test.stage() == Stage.FLOWER_FINISH || test.stage() == Stage.FLOWER_COLLECT;
         boolean acquiring = preparing || (test.pulses() == 0 && !test.open()) || test.reacquireTags(now);
         if (acquiring && tableAim.canSample(still && upright, gun.commandedAngleDegrees(), now)) {
             gun.observeRedTable(tableAim, pivot, goal, now);
@@ -312,7 +312,10 @@ public abstract class RedNectarAuto extends OpMode {
         if (before == Stage.COLLECT || before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH) samplePickup(System.nanoTime());
         if (getRuntime() >= 29.5) test.stop("auto deadline");
         double headingError = Math.toDegrees(Math.IEEEremainder(pose.heading() - HOME.heading(), 2 * Math.PI));
-        boolean aligned = (before == Stage.FAR_SHOT || (before == Stage.FLOWER_FINISH && !test.leftFlower()) || before == Stage.FLOWER_SHOT)
+        // Acquire the top flower aim during collection, with the blocker still closed.
+        boolean prepareTop = !test.leftFlower() && (before == Stage.FLOWER_FINISH
+                || (rapid && before == Stage.FLOWER_COLLECT));
+        boolean aligned = (before == Stage.FAR_SHOT || prepareTop || before == Stage.FLOWER_SHOT)
                 ? ready && aimFar(pose, System.nanoTime()) : Math.abs(headingError) <= 8;
         // Check the starting location before authorizing the route.
         if (before == Stage.WAIT_PINPOINT) aligned &= Math.hypot(pose.x()-HOME.x(), pose.y()-HOME.y()) <= 1.25;
@@ -425,7 +428,7 @@ public abstract class RedNectarAuto extends OpMode {
                 RobotLog.ii("Red2Test", "loader hold command=%.4f pwm=%b", matchLoader.position(), matchLoader.pwmEnabled());
             }
             if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_FINISH || stage == Stage.LEFT_SHOT_RETURN
-                    || (rapid && stage == Stage.FLOWER_SHOT && before == Stage.FLOWER_COLLECT)) {
+                    || (rapid && stage == Stage.FLOWER_COLLECT && !test.leftFlower())) {
                 tableAim.reset(stage == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
             }
             if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_COLLECT
@@ -439,7 +442,15 @@ public abstract class RedNectarAuto extends OpMode {
             } else {
                 Path next = pathFor(stage);
                 // Scope the override to this route, including dynamically built legs.
-                if (next != null) drive.follow(next.with(Constants.foresightConfig.timeoutConstraint.at(Double.POSITIVE_INFINITY)));
+                if (next != null) {
+                    // Pre-position the turret while driving. Only aimFar at rest authorizes a shot.
+                    if (rapid && (stage == Stage.CROSS || stage == Stage.LEFT_SHOT_RETURN)) {
+                        gun.aimAtPointFromPivot(Constants.turretPivot(next.endPose()),
+                                Constants.hiveCellTarget(false, false),
+                                stage == Stage.CROSS ? GARDEN_AIM_DEG : 0, 0, telemetry);
+                    }
+                    drive.follow(next.with(Constants.foresightConfig.timeoutConstraint.at(Double.POSITIVE_INFINITY)));
+                }
             }
         }
         boolean preload = stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT;

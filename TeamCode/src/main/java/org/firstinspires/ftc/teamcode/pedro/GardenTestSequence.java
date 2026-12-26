@@ -308,8 +308,8 @@ public final class GardenTestSequence {
             case LEFT_SHOT_RETURN: return minimumTps + 40;
             case CROSS: return deployed ? minimumTps : 0;
             case FLOWER_IN:
-            case FLOWER_COLLECT:
             case FLOWER_BACK: return minimumTps - 100;
+            case FLOWER_COLLECT: return rapid && !left ? minimumTps + 40 : minimumTps - 100;
             case FLOWER_RETURN:
             case FLOWER_FINISH: return minimumTps + 40;
             default: return 0;
@@ -369,7 +369,14 @@ public final class GardenTestSequence {
         return base > 0 ? base + 20 : 0;
     }
 
+    // The final safety volley is time-limited even if recovery interrupts it.
+    private static final long FINAL_BURST_NS = 1_300_000_000L;
+    private static final long FINAL_WINDOW_NS = 1_650_000_000L;
+    private long firstFeedAt = -1;
+
     private long aimDwellNs() {
+        // Rapid mode already requires a stationary turret and fresh tag samples.
+        if (rapid) return 150_000_000L;
         // Reopening already requires fresh, settled red-tag observations in aimFar.
         return stage == Stage.FAR_SHOT && pulses > 0 ? 150_000_000L : 600_000_000L;
     }
@@ -390,6 +397,7 @@ public final class GardenTestSequence {
             pulses = 0; // Require fresh table aim after the paired preload.
             readiness = new FlywheelReadiness();
             feedNs = 0;
+            firstFeedAt = -1;
             lastFeedUpdate = now;
             // Carry pre-spin across the transition until the next measured target.
             rapidCommand = preSpinTps();
@@ -421,7 +429,11 @@ public final class GardenTestSequence {
         lastFeedUpdate = now;
         boolean reservePark = stage == Stage.FLOWER_SHOT
                 && now - started >= (left ? LEFT_FEED_LIMIT_NS : 26_500_000_000L);
-        if (feedNs >= RAPID_FEED_NS || reservePark) {
+        boolean finalVolley = left && stage == Stage.FLOWER_SHOT;
+        boolean finished = finalVolley
+                ? feedNs >= FINAL_BURST_NS || (firstFeedAt >= 0 && now - firstFeedAt >= FINAL_WINDOW_NS)
+                : feedNs >= RAPID_FEED_NS;
+        if (finished || reservePark) {
             open = false;
             if (!localized || !atGoal) return;
             enter(stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.FLOWER_CLEAR, now);
@@ -436,6 +448,7 @@ public final class GardenTestSequence {
         boolean permitted = valid && (feedNs > 0 || now - readySince >= aimDwellNs());
         rapidTarget = readiness.burstTarget(target, measured);
         open = readiness.rapidDriverFeed(true, permitted, rapidTarget, measured, now, false);
+        if (open && firstFeedAt < 0) firstFeedAt = now;
         rapidCommand = readiness.driverCommand(rapidTarget, measured, now);
         status = !valid ? "waiting for pose and aim" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";
@@ -598,7 +611,8 @@ public final class GardenTestSequence {
             case FLOWER_COLLECT:
             case FLOWER_FINISH:
                 if (!atGoal) stop("lost flower alignment");
-                else if (stage == Stage.FLOWER_COLLECT && elapsed >= .85) {
+                else if (stage == Stage.FLOWER_COLLECT && (elapsed >= (rapid && left ? .72 : .85)
+                        || (rapid && left && elapsed >= .55 && flowerLoaded(now)))) {
                     if (rapid) {
                         firstPassEmpty = likelyEmpty(now);
                         if (!flowerLoaded(now)) enter(Stage.FLOWER_BACK, now);
@@ -612,7 +626,7 @@ public final class GardenTestSequence {
                     }
                     firstPassEmpty = likelyEmpty(now);
                     enter(Stage.FLOWER_BACK, now);
-                } else if (stage == Stage.FLOWER_FINISH && elapsed >= .90) {
+                } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid && left ? .72 : .90)) {
                     boolean empty = firstPassEmpty && likelyEmpty(now);
                     if (left) leftEmpty = empty;
                     if (left || empty) enter(Stage.EXIT_FLOWER, now);
@@ -620,7 +634,7 @@ public final class GardenTestSequence {
                 }
                 break;
             case FLOWER_CLEAR:
-                if (elapsed >= .18) enter(left ? Stage.PARK : Stage.EXIT_FLOWER, now);
+                if (elapsed >= (rapid && left ? .10 : .18)) enter(left ? Stage.PARK : Stage.EXIT_FLOWER, now);
                 break;
             case EXIT_FLOWER:
                 if (atGoal) {

@@ -66,7 +66,7 @@ public class CheckNectarRapid {
                     if (!wasOpen && ++openings == 3)
                         check(secondClosed >= 0 && ms - secondClosed >= 300, "missing pair recovery");
                 } else {
-                    check(s.rapidTransfer() && s.pulses() == 0 && elapsed >= 600, "rapid table feed");
+                    check(s.rapidTransfer() && s.pulses() == 0 && elapsed >= 150, "rapid table feed");
                 }
             }
             if (before == PRELOAD && wasOpen && !s.open() && s.pulses() == 2) secondClosed = ms;
@@ -77,7 +77,7 @@ public class CheckNectarRapid {
             if (s.stage() == CLEAR_SHOT || s.stage() == FAR_CLEAR || s.stage() == FLOWER_CLEAR) {
                 if (s.stage() == CLEAR_SHOT) {
                     check(openings == 4 && s.pulses() == 4 && !s.open() && !s.rapidTransfer(), "paired preload");
-                } else check(s.feedMs() == 1600 && !s.open(), "incorrect open time");
+                } else check(s.feedMs() == (s.leftFlower() ? 1300 : 1600) && !s.open(), "incorrect open time");
                 volleys++;
             }
         }
@@ -86,7 +86,32 @@ public class CheckNectarRapid {
         check(volleys == (empty ? 2 : 4), "volleys " + volleys);
     }
 
+    private static void checkFinalPark() {
+        for (boolean interrupted : new boolean[]{false, true}) {
+            GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
+            int firstOpen = -1, closed = -1;
+            for (int ms = 0; ms < 29500 && s.stage() != STOPPED; ms += 10) {
+                Stage before = s.stage();
+                if (before == CROSS) s.crossingPosition(70, 7, 120.25);
+                if (before == FLOWER_COLLECT) s.observe(ms * MS, 1.5, 1.5, 1600, 1600);
+                if (before == LEFT_SHOT_RETURN) ms = interrupted ? 24500 : 26800;
+                boolean aim = !interrupted || firstOpen < 0 || ms - firstOpen < 300;
+                s.update(ms * MS, true, aim, 1460, before == PRELOAD ? 1420 : 1440, true, true);
+                if (s.leftFlower() && s.open() && firstOpen < 0) firstOpen = ms;
+                if (!aim) check(!s.open(), "lost aim with blocker open");
+                if (s.leftFlower() && s.stage() == FLOWER_CLEAR && closed < 0) {
+                    closed = ms;
+                    check(firstOpen >= 0 && (interrupted ? closed - firstOpen == 1650 : ms == 27650),
+                            "final volley exceeded park budget");
+                }
+                if (s.stage() == PARK) check(!s.open() && ms - closed == 100, "delayed park");
+            }
+            check(closed > 0 && s.reason().contains("complete"), "no final park");
+        }
+    }
+
     public static void main(String[] args) {
+        checkFinalPark();
         run(false, false, false);
         run(true, false, false);
         run(true, true, false);

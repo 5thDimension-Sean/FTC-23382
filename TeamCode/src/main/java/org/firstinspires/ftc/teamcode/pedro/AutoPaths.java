@@ -55,7 +55,7 @@ public enum AutoPaths {
         return audience3Tip(point(33, 7), 11, 46.5, 127);
     }
 
-    Path[] nectar2Tip(Pose home) {
+    Path[] nectar2Tip(Pose home, boolean rapid) {
         // Blend the return into the crossing. Keep the tested pickup and loader offsets.
         Pose pickup = point(8, 7), shot = point(37, 120.25), square = point(44, 121);
         Pose left = point(21, 47);
@@ -66,7 +66,7 @@ public enum AutoPaths {
             Paths.line(shot, square).constant(angle(90))
                     .with(Constants.foresightConfig.maxPathSpeed.at(.45)),
             Paths.line(square, point(44, 128)).constant(angle(90)),
-            Paths.line(left, point(14.5, 47)).constant(angle(180))
+            Paths.line(left, point(rapid ? 13.0 : 14.5, 47)).constant(angle(180))
         };
     }
 
