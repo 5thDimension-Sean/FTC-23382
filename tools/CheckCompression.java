@@ -7,6 +7,22 @@ import java.util.List;
 
 public final class CheckCompression {
     public static void main(String[] args) throws Exception {
+        IntakeCompression.Battery battery = new IntakeCompression.Battery();
+        if (battery.stable(0)) throw new AssertionError("missing voltage");
+        for (int ms = 0; ms <= 300; ms += 100) battery.sample(ms, 13.0 - ms / 1000.0);
+        if (!battery.stable(300)) throw new AssertionError("normal variation");
+        battery.sample(400, 11.8);
+        if (battery.stable(400)) throw new AssertionError("sag");
+        for (int ms = 500; ms <= 700; ms += 100) battery.sample(ms, 11.9);
+        if (!battery.stable(700) || battery.minimum() != 11.8) throw new AssertionError("recovery");
+        if (battery.stable(1000)) throw new AssertionError("stale voltage");
+        battery.sample(1000, 11.9);
+        if (battery.stable(1000)) throw new AssertionError("sampling gap");
+        battery.sample(1100, Double.NaN);
+        if (battery.stable(1100) || !Double.isNaN(battery.volts())) throw new AssertionError("invalid voltage");
+        for (int ms = 1200; ms <= 1500; ms += 100) battery.sample(ms, 12.3);
+        battery.sample(1600, 13.0);
+        if (battery.stable(1600)) throw new AssertionError("voltage rebound");
         IntakeCompression c = new IntakeCompression();
         for (int t = 1000; t <= 3000; t += 20) {
             boolean load = t >= 2000;

@@ -2,6 +2,38 @@ package org.firstinspires.ftc.teamcode.pedro;
 
 /** Diagnostic load estimate at 1400 TPS. Never commands motors or changes inventory. */
 public final class IntakeCompression {
+    /** Avoid comparing current and velocity across a battery sag. Thresholds
+     * are provisional until paired voltage and pickup logs are available. */
+    public static final class Battery {
+        private static final long STABLE_MS = 300, MAX_AGE_MS = 250;
+        private static final double MAX_CHANGE_V = 0.5;
+        private long since = -1, last = -1;
+        private double reference, volts = Double.NaN, minimum = Double.NaN;
+
+        public void sample(long ms, double value) {
+            if (!Double.isFinite(value) || value <= 0) {
+                since = last = -1;
+                volts = Double.NaN;
+                return;
+            }
+            if (last < 0 || ms - last > MAX_AGE_MS || Math.abs(value - reference) >= MAX_CHANGE_V
+                    || Math.abs(value - volts) >= MAX_CHANGE_V) {
+                since = ms;
+                reference = value;
+            }
+            volts = value;
+            last = ms;
+            minimum = Double.isNaN(minimum) ? value : Math.min(minimum, value);
+        }
+
+        public boolean stable(long ms) {
+            return last >= 0 && ms >= last && ms - last <= MAX_AGE_MS && last - since >= STABLE_MS;
+        }
+
+        public double volts() { return volts; }
+        public double minimum() { return minimum; }
+    }
+
     private long start = -1, last = -1, window;
     private double totalA, totalSpeed, amps = Double.NaN, speed = Double.NaN;
     private int samples;

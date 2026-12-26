@@ -4,6 +4,7 @@ import android.os.SystemClock;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.TunerRunLog;
 import com.qualcomm.hardware.dfrobot.HuskyLens;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
@@ -24,6 +25,7 @@ public class FloorBallTest extends LinearOpMode {
     private static final double OPEN = 0.25, CLOSED = 0.47;
     private int yellowId = 4;
     private PollenCounter counter = new PollenCounter();
+    private final IntakeCompression.Battery battery = new IntakeCompression.Battery();
     private Future<HuskyLens.Block[]> pending;
     private long requested, frameTime = -1;
     private int visible;
@@ -50,7 +52,9 @@ public class FloorBallTest extends LinearOpMode {
                 "yellow_id", "visible", "single_camera_id", "intake_direction", "events", "recent_yellow", "sustained_occupancy",
                 "blocker_command", "attempt", "target_tps", "left_tps", "right_tps",
                 "left_A", "right_A", "current_age_ms", "driver_held",
-                "compression", "window_A", "window_tps", "camera_enabled", "count_from_load", "early_D0", "sample_spacing_ms");
+                "compression", "window_A", "window_tps", "camera_enabled", "count_from_load", "early_D0", "sample_spacing_ms",
+                "battery_V", "minimum_V", "voltage_stable");
+        long nextBatteryMs = 0;
         IntakeCompression compression = new IntakeCompression();
         HuskyLens camera = useCamera() ? hardwareMap.tryGet(HuskyLens.class, "husky") : null;
         try {
@@ -74,6 +78,20 @@ public class FloorBallTest extends LinearOpMode {
             indicator.init(hardwareMap);
             indicator.show(ShooterLight.OFF);
             while (!isStopRequested()) {
+                if (SystemClock.elapsedRealtime() >= nextBatteryMs) {
+                    double volts = Double.POSITIVE_INFINITY;
+                    for (VoltageSensor sensor : hardwareMap.voltageSensor) {
+                        try {
+                            double value = sensor.getVoltage();
+                            if (value > 0 && Double.isFinite(value)) volts = Math.min(volts, value);
+                        } catch (RuntimeException unavailable) {
+                            // Other hubs may still provide a valid battery reading.
+                        }
+                    }
+                    long measured = SystemClock.elapsedRealtime();
+                    battery.sample(measured, volts);
+                    nextBatteryMs = measured + 100;
+                }
                 int direction = 0;
                 double early = Double.NaN;
                 long earlyMs = -1;
@@ -128,10 +146,11 @@ public class FloorBallTest extends LinearOpMode {
                     } else {
                         rollers.sampleDiagnostic(now, forward);
                     }
-                    compression.update(SystemClock.elapsedRealtime(), forward && !blockerOpen,
+                    long motorMs = SystemClock.elapsedRealtime();
+                    compression.update(motorMs, forward && !blockerOpen && battery.stable(motorMs),
                             rollers.targetTicksPerSecond(), rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
                             rollers.leftCurrentAmps() + rollers.rightCurrentAmps(), rollers.currentSampleAgeMs());
-                    telemetry.addData("Compression (independent)", "%s  %.2f A  %.0f TPS",
+                    telemetry.addData("Compression", "%s  %.2f A  %.0f TPS",
                             compression.detected() ? "LOADED" : "Unconfirmed", compression.amps(), compression.speed());
                     telemetry.addData("Pickup attempts (G1 Triangle)", attempts);
                     telemetry.addData("Intake target / left / right TPS", "%.0f / %.0f / %.0f",
@@ -150,6 +169,8 @@ public class FloorBallTest extends LinearOpMode {
                         : SystemClock.elapsedRealtime() - frameTime > 350 ? "Stale" : Integer.toString(visible));
                 PollenCounter.Reading state = readBeam(rampHub);
                 long sampleMs = SystemClock.elapsedRealtime();
+                telemetry.addData("Battery", "%.2f V  min %.2f V  %s", battery.volts(), battery.minimum(),
+                        battery.stable(sampleMs) ? "Stable" : "Beam only");
                 telemetry.addData("Hub 2 D0", state);
                 double raw = rawBeam(state);
                 if (running) {
@@ -178,7 +199,8 @@ public class FloorBallTest extends LinearOpMode {
                         forward ? rollers.leftCurrentAmps() : Double.NaN,
                         forward ? rollers.rightCurrentAmps() : Double.NaN, rollers.currentSampleAgeMs(), held,
                         compression.detected() ? 1 : 0, compression.amps(), compression.speed(), useCamera() ? 1 : 0,
-                        counter.fromLoad() ? 1 : 0, early, earlyMs < 0 ? -1 : sampleMs - earlyMs);
+                        counter.fromLoad() ? 1 : 0, early, earlyMs < 0 ? -1 : sampleMs - earlyMs,
+                        battery.volts(), battery.minimum(), battery.stable(sampleMs) ? 1 : 0);
                 telemetry.addData("Pollen log", log.status());
                 telemetry.update();
                 sleep(!useCamera() && forward ? 2 : 10);
@@ -210,6 +232,7 @@ public class FloorBallTest extends LinearOpMode {
 
     private void observeBeam(PollenCounter.Reading state, long ms, int direction,
                              boolean collecting, intake rollers) {
+        collecting = collecting && battery.stable(ms);
         double target = rollers.targetTicksPerSecond();
         double left = rollers.leftTicksPerSecond(), right = rollers.rightTicksPerSecond();
         double amps = rollers.leftCurrentAmps() + rollers.rightCurrentAmps();
