@@ -269,14 +269,21 @@ public abstract class RedNectarAuto extends OpMode {
         long nowNs = System.nanoTime();
         boolean flowerLeg = before == Stage.FLOWER_IN || before == Stage.FLOWER_BACK
                 || before == Stage.FLOWER_RETURN;
-        boolean recoverable = moving || before == Stage.COLLECT || before == Stage.FLOWER_FINISH
+        boolean atStart = before == Stage.PRELOAD || before == Stage.CLEAR_SHOT;
+        boolean recoverable = moving || atStart || before == Stage.COLLECT || before == Stage.FLOWER_FINISH
                 || before == Stage.FLOWER_COLLECT || before == Stage.FAR_CLEAR
-                || before == Stage.CLEAR_SHOT || before == Stage.FLOWER_CLEAR;
-        if (recoverable && (paused || !ready)) {
+                || before == Stage.FLOWER_CLEAR;
+        // A reset can report READY at the origin. Never leave the start on that pose.
+        boolean validPose = ready && (!atStart || near(pose, HOME));
+        if (recoverable && (paused || !validPose)) {
             Velocity v = drive.velocity();
-            if (sensors.waitForPose(nowNs, ready, Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4))) {
+            if (sensors.waitForPose(nowNs, validPose, Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4))) {
                 if (!paused) {
                     brakeStarted = nowNs;
+                    if (before == Stage.PRELOAD) {
+                        test.pausePreload(nowNs);
+                        RobotLog.ww("Red2Test", "Pinpoint preload pause pulses=%d resume=%s", test.pulses(), test.stage());
+                    }
                     // Preserve Pedro's active curve and progress. Only update the localizer while braked.
                     drive.drivetrain.stop(true);
                     roller.stop();

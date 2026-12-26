@@ -101,10 +101,27 @@ public final class GardenTestSequence {
         return false;
     }
 
+    private boolean preloadRestart;
+
+    // The robot is stationary here. Close an interrupted pulse exactly once:
+    // the ball may already have passed, so replaying it could double-feed.
+    public void pausePreload(long now) {
+        if (stage != Stage.PRELOAD) return;
+        preloadRestart = true;
+        readySince = -1;
+        if (open) {
+            gate.closeActivePulse(now);
+            open = false;
+            if (++pulses == 4) enter(Stage.CLEAR_SHOT, now);
+        }
+        status = "waiting for Pinpoint at start";
+    }
+
     public void resumeAfterBrake(long pausedNs) {
         shortSince = settledSince = -1;
-        if (stage == Stage.COLLECT || stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH)
-            since += pausedNs; // Count only time with the rollers running.
+        if (stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT || stage == Stage.COLLECT
+                || stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH)
+            since += pausedNs; // Exclude braked time, never extend the whole-auto deadline.
     }
 
     // A prior run stopped 3.85 inches short. Require a completed push and
@@ -428,6 +445,10 @@ public final class GardenTestSequence {
                        boolean pathDone, boolean atGoal) {
         double elapsed = (now - since) * 1e-9;
         if (stage == Stage.STOPPED) return;
+        if (!localized && stage == Stage.PRELOAD) {
+            pausePreload(now);
+            return;
+        }
         if (rapidVolley(stage)) {
             rapidShot(now, localized, shotAligned, atGoal, target, measured);
             return;
@@ -516,9 +537,10 @@ public final class GardenTestSequence {
                 if (readySince < 0) readySince = now;
                 if (!Double.isFinite(measured) || measured < 100) {
                     status = "no flywheel speed";
-                    if (open || pulses > 0) stop(status);
+                    if (open || (pulses > 0 && !(stage == Stage.PRELOAD && preloadRestart))) stop(status);
                     return;
                 }
+                preloadRestart = false;
                 if (stage != Stage.PRELOAD && pulses == 0 && !open && now - readySince < aimDwellNs()) {
                     status = "table aim settling";
                     return;

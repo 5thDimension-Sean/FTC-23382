@@ -385,6 +385,31 @@ public class CheckGardenTest {
         System.out.println("Two flowers, late skip and late shot return passed");
     }
 
+    private static void checkPinpointFourthPulse() {
+        for (GardenTestSequence s : new GardenTestSequence[]{
+                new GardenTestSequence(0, true, 1400, true), GardenTestSequence.rapidTwoTip(0, 1400)}) {
+            // Dec 26 11:57. Pinpoint returned zero bytes 55 ms into pulse four.
+            int[][] samples = {{0,0}, {1605,1400}, {1714,1420}, {1847,1420}, {1951,1360},
+                    {2483,1400}, {2593,1420}, {2925,1380}, {2945,1400}};
+            for (int[] a : samples) tick(s, a[0], a[1], false);
+            require(s.open() && s.pulses() == 3);
+            s.pausePreload(3_000_000_000L);
+            s.pausePreload(3_010_000_000L);
+            require(s.stage() == CLEAR_SHOT && !s.open() && s.pulses() == 4);
+            NectarControl c = new NectarControl();
+            require(c.waitForPose(3_000_000_000L, false, true));
+            require(c.waitForPose(3_050_000_000L, true, true));
+            require(c.waitForPose(3_100_000_000L, true, true));
+            require(!c.waitForPose(3_150_000_000L, true, true));
+            s.resumeAfterBrake(150_000_000L);
+            tick(s, 3320, 1400, false);
+            require(s.stage() == CLEAR_SHOT && !s.open());
+            tick(s, 3330, 1400, false);
+            require(s.stage() == GARDEN && !s.open());
+        }
+        System.out.println("11:57 Pinpoint fault on fourth preload recovered in both autos");
+    }
+
     public static void main(String[] args) {
         checkTwoTip();
         checkTimedFlower();
@@ -764,7 +789,13 @@ public class CheckGardenTest {
         tick(s, 200, 1420, false);
         require(s.open());
         s.update(250000000L, false, false, 1570, 1420, false, false);
-        require(s.stage() == STOPPED && !s.open());
+        require(s.stage() == PRELOAD && !s.open() && s.pulses() == 1);
+        s.resumeAfterBrake(300_000_000L);
+        tick(s, 550, 0, false);
+        require(s.stage() == PRELOAD && !s.open());
+        tick(s, 700, 1420, false);
+        require(s.open() && s.pulses() == 1);
+        checkPinpointFourthPulse();
         System.out.println("Paired preloads, paired garden and paired flower, flower back-up and return, recovery, garden dwell, crossing, far aim, final stop and faults passed");
     }
 }
