@@ -2,6 +2,8 @@ package org.firstinspires.ftc.teamcode.pedro;
 
 import android.os.SystemClock;
 import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.hardware.PwmControl;
+import com.qualcomm.robotcore.hardware.ServoImplEx;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.TunerRunLog;
 import com.qualcomm.hardware.dfrobot.HuskyLens;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
@@ -11,6 +13,7 @@ import com.qualcomm.robotcore.hardware.NormalizedColorSensor;
 import com.qualcomm.robotcore.hardware.NormalizedRGBA;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.ShooterIndicator;
 
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -21,6 +24,8 @@ import java.util.concurrent.Future;
 /** Intake and sensor diagnostic. No drivetrain or shooter commands. */
 @TeleOp(name = "HuskyLens Pollen + Ramp", group = "Test")
 public final class FloorBallTest extends LinearOpMode {
+    // Match turret.moveBlocker without initializing the turret or shooter.
+    private static final double OPEN = 0.25, CLOSED = 0.47;
     private int yellowId = 4;
     private PollenCounter counter = new PollenCounter();
     private Future<HuskyLens.Block[]> pending;
@@ -33,9 +38,16 @@ public final class FloorBallTest extends LinearOpMode {
         List<NormalizedColorSensor> sensors = hardwareMap.getAll(NormalizedColorSensor.class);
         int index = 0;
         AnalogInput laser = hardwareMap.tryGet(AnalogInput.class, "laserSensor");
+        AnalogInput otherInput = hardwareMap.tryGet(AnalogInput.class, "analog");
+        int attempts = 0;
+        // Driver labels for validating sensors. Pickup attempts can fail.
+        int held = -1;
+        ShooterIndicator indicator = new ShooterIndicator();
         double empty = Double.NaN, blocked = Double.NaN;
         TunerRunLog log = new TunerRunLog("Pollen", "running", "laser_V", "empty_V", "blocked_V",
-                "yellow_id", "visible", "single_camera_id", "intake_direction", "events", "recent_yellow", "full");
+                "yellow_id", "visible", "single_camera_id", "intake_direction", "events", "recent_yellow", "sustained_occupancy",
+                "blocker_command", "analog_V", "attempt", "target_tps", "left_tps", "right_tps",
+                "left_A", "right_A", "current_age_ms", "driver_held");
         HuskyLens camera = hardwareMap.tryGet(HuskyLens.class, "husky");
         try {
             if (camera != null && camera.knock()) {
@@ -44,6 +56,10 @@ public final class FloorBallTest extends LinearOpMode {
         } catch (RuntimeException failure) {
             camera = null;
         }
+        ServoImplEx blocker = hardwareMap.get(ServoImplEx.class, "blocker");
+        blocker.setPwmRange(new PwmControl.PwmRange(500, 2500));
+        blocker.setPosition(CLOSED);
+        boolean toggledOpen = false, blockerOpen = false;
         ExecutorService worker = Executors.newSingleThreadExecutor();
         boolean running = false;
         intake rollers = new intake();
@@ -51,6 +67,8 @@ public final class FloorBallTest extends LinearOpMode {
         try {
             log.start();
             rollers.initTeleOp(hardwareMap);
+            indicator.init(hardwareMap);
+            indicator.show(ShooterLight.OFF);
             while (!isStopRequested()) {
                 int direction = 0;
                 if (!isStarted()) {
@@ -65,6 +83,8 @@ public final class FloorBallTest extends LinearOpMode {
                     if (gamepad1.dpadDownWasPressed()) yellowId = Math.max(1, yellowId - 1);
                 } else if (!running || gamepad1.aWasPressed()) {
                     running = true;
+                    attempts = 0;
+                    held = 0;
                     counter = new PollenCounter();
                     frameTime = -1;
                     cameraStatus = "Waiting";
@@ -72,6 +92,11 @@ public final class FloorBallTest extends LinearOpMode {
                     requested = 0;
                 }
                 if (running) {
+                    if (gamepad2.dpadUpWasPressed()) held = Math.min(4, held + 1);
+                    if (gamepad2.dpadDownWasPressed()) held = Math.max(0, held - 1);
+                    indicator.show(ShooterLight.inventory(held));
+                    telemetry.addData("Manual held (G2 up/down)", "%d / 4  %s", held, indicator.status());
+                    if (gamepad1.yWasPressed()) attempts++;
                     boolean pressed = gamepad1.rightTriggerWasPressed();
                     boolean reverse = gamepad1.left_trigger > 0.5;
                     if (!controlsReady) {
@@ -79,16 +104,39 @@ public final class FloorBallTest extends LinearOpMode {
                         reverse = false;
                     } else if (reverse || pressed) {
                         forward = !reverse && !forward;
+                        toggledOpen = false;
                     }
+                    if (gamepad2.dpadLeftWasPressed() && !reverse) toggledOpen = !toggledOpen;
+                    blockerOpen = reverse || gamepad2.left_trigger_pressed
+                            || (toggledOpen && !gamepad2.left_bumper);
+                    blocker.setPosition(blockerOpen ? OPEN : CLOSED);
                     direction = reverse ? -1 : forward ? 1 : 0;
                     rollers.runCompetitionFeed(forward, reverse, false);
+                    long now = System.nanoTime();
+                    rollers.sampleVelocity(now);
+                    if (forward) rollers.sampleForwardCurrent(now);
+                    telemetry.addData("Pickup attempts (G1 Y)", attempts);
+                    telemetry.addData("Intake target / left / right TPS", "%.0f / %.0f / %.0f",
+                            rollers.targetTicksPerSecond(), rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond());
                     telemetry.addData("G1 RT toggle / LT reverse", !controlsReady ? "Release triggers"
                             : reverse ? "REVERSE" : forward ? "ON" : "OFF");
                 }
+                telemetry.addData("Blocker command", "%s %.2f", blockerOpen ? "OPEN" : "CLOSED",
+                        blockerOpen ? OPEN : CLOSED);
+                telemetry.addLine("G2 D-pad left toggles | LT opens | LB holds toggle closed");
                 if (camera != null) pollCamera(camera, worker);
                 telemetry.addData("Floor pollen (ID " + yellowId + ")", camera == null ? "Check husky"
                         : frameTime < 0 ? cameraStatus
                         : SystemClock.elapsedRealtime() - frameTime > 350 ? "Stale" : Integer.toString(visible));
+                double otherVolts = Double.NaN;
+                if (otherInput != null) {
+                    try {
+                        otherVolts = otherInput.getVoltage();
+                        telemetry.addData("Other input (analog)", "%.3f V", otherVolts);
+                    } catch (RuntimeException failure) {
+                        telemetry.addLine("Other analog input unavailable");
+                    }
+                }
                 double volts = Double.NaN;
                 if (laser != null) {
                     try {
@@ -113,7 +161,7 @@ public final class FloorBallTest extends LinearOpMode {
                     telemetry.addData("Camera IDs in view", ids.isEmpty() ? "None" : ids.toString());
                 }
                 if (running) {
-                    telemetry.addData("Ramp", counter.likelyFull() ? "LIKELY FULL (3 balls)" : "Full unconfirmed");
+                    telemetry.addData("Ramp", counter.sustainedOccupancy() ? "Occupied 0.5s+ (count unknown)" : "No sustained detection");
                     telemetry.addData("Ramp events", counter.arrivals());
                     telemetry.addData("With floor sighting in prior 1.5 s", counter.withSightings());
                     telemetry.addLine(counter.armed() ? "Ready | A resets" : "Waiting for clear ramp | A resets");
@@ -121,13 +169,19 @@ public final class FloorBallTest extends LinearOpMode {
                 boolean fresh = frameTime >= 0 && SystemClock.elapsedRealtime() - frameTime <= 350;
                 log.record(false, running ? 1 : 0, volts, empty, blocked, yellowId, fresh ? visible : -1,
                         fresh && ids.size() == 1 ? ids.iterator().next() : -1, direction,
-                        counter.arrivals(), counter.withSightings(), counter.likelyFull() ? 1 : 0);
+                        counter.arrivals(), counter.withSightings(), counter.sustainedOccupancy() ? 1 : 0,
+                        blockerOpen ? OPEN : CLOSED, otherVolts, attempts, rollers.targetTicksPerSecond(),
+                        rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
+                        forward ? rollers.leftCurrentAmps() : Double.NaN,
+                        forward ? rollers.rightCurrentAmps() : Double.NaN, rollers.currentSampleAgeMs(), held);
                 telemetry.addData("Pollen log", log.status());
                 telemetry.update();
                 sleep(10);
             }
         } finally {
             rollers.stop();
+            blocker.setPosition(CLOSED);
+            indicator.show(ShooterLight.OFF);
             worker.shutdownNow();
             log.close();
         }

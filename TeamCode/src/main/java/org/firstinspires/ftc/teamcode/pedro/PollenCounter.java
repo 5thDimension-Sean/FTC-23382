@@ -5,7 +5,7 @@ public final class PollenCounter {
     public enum Reading { UNKNOWN, CLEAR, OTHER, YELLOW, BLOCKED }
     private static final long CLEAR_MS = 80;
     private static final long MATCH_MS = 1500;
-    private static final long FULL_MS = 500;
+    private static final long OCCUPIED_MS = 500;
     private long occupiedSince = -1, lastSample = -1;
     private long clearSince = -1, firstOccupied = -1, lastSeen = -1;
     private boolean armed;
@@ -68,8 +68,8 @@ public final class PollenCounter {
         firstOccupied = -1;
     }
 
-    public boolean likelyFull() {
-        return occupiedSince >= 0 && lastSample - occupiedSince >= FULL_MS;
+    public boolean sustainedOccupancy() {
+        return occupiedSince >= 0 && lastSample - occupiedSince >= OCCUPIED_MS;
     }
 
     public boolean armed() { return armed; }

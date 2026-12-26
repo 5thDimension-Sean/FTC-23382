@@ -42,16 +42,16 @@ public final class CheckPollen {
         p.ramp(YELLOW, 2000);
         p.ramp(YELLOW, 2010);
         check(p.arrivals() == 2 && p.withSightings() == 1, "expired sighting");
-        check(!p.likelyFull(), "brief pass");
+        check(!p.sustainedOccupancy(), "brief pass");
         for (int t = 2100; t <= 2600; t += 50) p.ramp(YELLOW, t);
-        check(p.likelyFull() && p.arrivals() == 2, "held third pollen");
+        check(p.sustainedOccupancy() && p.arrivals() == 2, "held third pollen");
         p.ramp(CLEAR, 2650);
-        check(!p.likelyFull(), "unloaded");
+        check(!p.sustainedOccupancy(), "unloaded");
         for (int t = 2700; t <= 3500; t += 50) p.ramp(OTHER, t);
-        check(!p.likelyFull() && p.arrivals() == 2, "ignore sustained non-yellow");
+        check(!p.sustainedOccupancy() && p.arrivals() == 2, "ignore sustained non-yellow");
         p.ramp(YELLOW, 3550);
         p.ramp(YELLOW, 4200);
-        check(!p.likelyFull(), "sampling gap");
+        check(!p.sustainedOccupancy(), "sampling gap");
         check(PollenCounter.laser(0, 0, 3) == CLEAR, "low empty");
         check(PollenCounter.laser(3, 0, 3) == BLOCKED, "high blocked");
         check(PollenCounter.laser(0, 3, 0) == BLOCKED, "low blocked");
@@ -59,9 +59,9 @@ public final class CheckPollen {
         check(PollenCounter.laser(1, Double.NaN, 2) == UNKNOWN, "uncalibrated");
         check(PollenCounter.laser(1, 0, 2) == UNKNOWN, "ambiguous");
         for (int t = 4300; t <= 4900; t += 50) p.ramp(BLOCKED, t);
-        check(p.likelyFull(), "sustained laser");
+        check(p.sustainedOccupancy(), "sustained laser");
         p.ramp(CLEAR, 4950);
-        check(!p.likelyFull(), "laser cleared");
+        check(!p.sustainedOccupancy(), "laser cleared");
         System.out.println("Pollen checks passed");
     }
 }
