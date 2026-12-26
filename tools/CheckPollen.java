@@ -62,6 +62,26 @@ public final class CheckPollen {
             check(q.estimate() == Math.min(4, Math.max(0, before + direction)), "inventory");
             t += 150;
         }
+        check(PollenCounter.loaded(1400, 1080, 1180, 4.1, 30), "loaded intake");
+        check(!PollenCounter.loaded(1400, 1080, 1180, 4.1, 130), "stale amps");
+        check(!PollenCounter.loaded(1400, 0, 0, 6, 10), "stall");
+        for (int test = 0; test < 4; test++) {
+            PollenCounter stack = new PollenCounter();
+            for (int i = 0; i < 3; i++) {
+                int start = 200 * i;
+                stack.ramp(CLEAR, start, 1);
+                stack.ramp(CLEAR, start + 90, 1);
+                stack.ramp(BLOCKED, start + 110, 1);
+                stack.ramp(BLOCKED, start + 140, 1);
+            }
+            for (int ms = 560; ms <= 1300; ms += 20) stack.ramp(BLOCKED, ms, 1, true);
+            check(stack.estimate() == 3, "sustained load alone");
+            stack.ramp(CLEAR, 1320, 1, true);
+            if (test != 1) stack.ramp(CLEAR, 1360, 1, true);
+            stack.ramp(BLOCKED, 1390, 1, test != 2);
+            stack.ramp(BLOCKED, 1420, test == 3 ? 0 : 1, true);
+            check(stack.estimate() == (test == 0 ? 4 : 3), "fourth gap case " + test);
+        }
         System.out.println("Pollen checks passed");
     }
 }

@@ -135,7 +135,10 @@ public final class FloorBallTest extends LinearOpMode {
                 double raw = state == PollenCounter.Reading.UNKNOWN ? Double.NaN
                         : state == PollenCounter.Reading.BLOCKED ? 1 : 0;
                 if (running) {
-                    counter.ramp(state, SystemClock.elapsedRealtime(), direction);
+                    boolean loaded = forward && !blockerOpen && PollenCounter.loaded(
+                            rollers.targetTicksPerSecond(), rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
+                            rollers.leftCurrentAmps() + rollers.rightCurrentAmps(), rollers.currentSampleAgeMs());
+                    counter.ramp(state, SystemClock.elapsedRealtime(), direction, loaded);
                     indicator.show(state == PollenCounter.Reading.UNKNOWN
                             ? ShooterLight.OFF : ShooterLight.inventory(counter.estimate()));
                     telemetry.addData("Estimated held", "%d / 4  %s", counter.estimate(), indicator.status());

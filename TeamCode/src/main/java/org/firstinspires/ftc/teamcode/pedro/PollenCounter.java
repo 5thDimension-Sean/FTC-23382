@@ -4,6 +4,8 @@ package org.firstinspires.ftc.teamcode.pedro;
 public final class PollenCounter {
     public enum Reading { UNKNOWN, CLEAR, BLOCKED }
     private static final long CLEAR_MS = 80;
+    private static final long FOURTH_CLEAR_MS = 30;
+    private boolean fourthGap;
     private static final long MATCH_MS = 1500;
     private static final long OCCUPIED_MS = 500;
     private long occupiedSince = -1, lastSample = -1;
@@ -21,9 +23,28 @@ public final class PollenCounter {
     }
 
     public void ramp(Reading reading, long ms, int direction) {
+        ramp(reading, ms, direction, false);
+    }
+
+    // Calibrated for the 1400 TPS intake test. Three balls can also load the
+    // rollers, so load only corroborates a short gap, never a pickup by itself.
+    public static boolean loaded(double target, double left, double right, double amps, long ageMs) {
+        double speed = (left + right) / 2;
+        return target == 1400 && ageMs >= 0 && ageMs <= 100 && amps >= 3.6
+                && left > 0 && right > 0 && speed >= 800 && speed <= 1220;
+    }
+
+    public void ramp(Reading reading, long ms, int direction, boolean loaded) {
         if (lastSample >= 0 && ms - lastSample > 150) {
             occupiedSince = clearSince = -1;
+            fourthGap = false;
         }
+        boolean eligible = estimate == 3 && direction > 0 && loaded && reading != Reading.UNKNOWN;
+        if (!eligible) fourthGap = false;
+        if (reading == Reading.CLEAR && clearSince < 0) {
+            fourthGap = eligible && sustainedOccupancy();
+        }
+        long previousSample = lastSample;
         lastSample = ms;
         boolean occupied = reading == Reading.BLOCKED;
         if (occupied) {
@@ -35,9 +56,10 @@ public final class PollenCounter {
             if (clearSince < 0) clearSince = ms;
             if (ms - clearSince >= CLEAR_MS) armed = true;
         } else {
+            if (clearSince >= 0 && previousSample - clearSince < FOURTH_CLEAR_MS) fourthGap = false;
             clearSince = -1;
         }
-        if (!armed || !occupied) {
+        if ((!armed && !fourthGap) || !occupied) {
             firstOccupied = -1;
             return;
         }
@@ -54,6 +76,7 @@ public final class PollenCounter {
         arrivals++;
         if (lastSeen >= 0 && ms >= lastSeen && ms - lastSeen <= MATCH_MS) withSightings++;
         armed = false;
+        fourthGap = false;
         firstOccupied = -1;
     }
 
