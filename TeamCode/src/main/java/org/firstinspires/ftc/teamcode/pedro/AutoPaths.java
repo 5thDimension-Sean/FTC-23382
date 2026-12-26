@@ -57,7 +57,7 @@ public enum AutoPaths {
 
     Path[] nectar2Tip(Pose home) {
         // Blend the return into the crossing. Keep the tested pickup and loader offsets.
-        Pose pickup = point(8, 7), shot = point(37, 120), square = point(44, 121);
+        Pose pickup = point(8, 7), shot = point(37, 120.25), square = point(44, 121);
         Pose left = point(21, 47);
         return new Path[] {
             Paths.line(home, pickup).constant(angle(180)),

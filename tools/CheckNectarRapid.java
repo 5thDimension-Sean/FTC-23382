@@ -26,7 +26,12 @@ public class CheckNectarRapid {
             int elapsed = ms - started;
             boolean arrived = true, atGoal = true;
             check(before != COLLECT && before != BACK_UP && before != REENTER, "garden check");
-            if (before == CROSS) s.crossingPosition(70, 7, 120);
+            if (before == CROSS) {
+                s.crossingPosition(63.5, 7, 120.25);
+                check(!s.loaderDown(), "early loader deployment");
+                s.crossingPosition(63.625, 7, 120.25);
+                check(s.loaderDown(), "missed crossing midpoint");
+            }
             if (before == LEFT_APPROACH) s.leftPosition(74);
             if (before == FLOWER_IN || before == FLOWER_RETURN) {
                 check(s.loaderDown(), "loader up on entry");
