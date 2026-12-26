@@ -15,9 +15,8 @@ public final class ShooterLightTest extends OpMode {
     }
 
     @Override public void loop() {
-        indicator.show(gamepad1.b ? ShooterLight.RED : gamepad1.y ? ShooterLight.YELLOW
-                : gamepad1.a ? ShooterLight.GREEN : ShooterLight.OFF);
-        telemetry.addLine("Hold G1 A green / B red / Y yellow. Release for off.");
+        indicator.show(ShooterLight.status(gamepad1.b));
+        telemetry.addLine("Hold G1 B for red. Release for green.");
         telemetry.addData("Servo rgb", indicator.status());
     }
 

@@ -670,27 +670,7 @@ public class teleop extends OpMode {
         boolean blockerOpen = outtakeRunning || manualBlockerOpen || (blockerRequested && (!shootingEnabled || shooting));
         turret.moveBlocker(blockerOpen ? "open" : "close");
         if (hiveTrial()) {
-            double aimError = Double.NaN;
-            if (shootingEnabled && confirmedFrame && tracking && !tape && turret.tagConfirmed()
-                    && !turret.isHiveCellTipped(audienceSide)) {
-                HiveAimObservation seen = turret.observeHiveAimPoint(fieldPose);
-                if (seen != null && seen.audienceSide == audienceSide) {
-                    // Transfer the intended opening offset and shot lead to the observed tag row.
-                    Pose row = fieldPoseKnown ? Constants.uprightTagRow(audienceSide, targetBlue) : hiveAimReference;
-                    double aimX = seen.point.x() + cell.x() - row.x() - pivot.x();
-                    double aimY = seen.point.y() + cell.y() - row.y() - pivot.y();
-                    if (Math.hypot(aimX, aimY) > 1) {
-                        aimError = Math.IEEEremainder(Math.toDegrees(Math.atan2(aimY, aimX) - pivot.heading())
-                                + aimTrim - turret.commandedAngleDegrees(), 360);
-                    }
-                }
-            }
-            boolean wheelReady = Math.abs(flywheelVelocity - shotTarget)
-                    <= (movingTrial ? FlywheelReadiness.MOVING_ENTRY_TPS : 20);
-            boolean ready = autoFeed && validTrial && wheelReady && (!pairedFire || pairBlocker.waiting());
-            indicator.show(ShooterLight.status(shootingEnabled, shooting, aimError, ready));
-            if (shootingEnabled) telemetry.addData("RGB aim error", Double.isFinite(aimError)
-                    ? String.format(java.util.Locale.US, "%+.1f deg", aimError) : "No confirmed tag pair");
+            indicator.show(ShooterLight.status(shooting));
             telemetry.addData("Shooter RGB", indicator.status());
         }
         updateBlockerRumble(blockerOpen, now);

@@ -15,7 +15,7 @@ public final class ShooterIndicator {
         last = null;
         if (light != null) {
             light.setPwmRange(new PwmControl.PwmRange(600, 2400));
-            show(ShooterLight.OFF);
+            show(ShooterLight.GREEN);
         }
     }
 

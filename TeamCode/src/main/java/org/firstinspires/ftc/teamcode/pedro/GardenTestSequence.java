@@ -107,19 +107,25 @@ public final class GardenTestSequence {
             since += pausedNs; // Count only time with the rollers running.
     }
 
-    // A prior run stopped 3.85 inches short. A stationary, aligned first push
-    // outside the normal capture window can trigger a retry, never a shot.
+    // A prior run stopped 3.85 inches short. Require a completed push and
+    // sustained stillness before backing away. A second miss clears the flower.
     private long shortSince = -1;
     public boolean shortContact(long now, double forward, double lateral, double turn,
                                 double speed, double yawRate) {
-        if (!rapid || stage != Stage.FLOWER_IN || flowerPushStart < 0
-                || !(forward > 2.5 && forward <= 4.5 && Math.abs(lateral) <= .75
+        boolean retry = stage == Stage.FLOWER_RETURN;
+        if (!rapid || (!retry && stage != Stage.FLOWER_IN) || flowerPushStart < 0
+                || !(forward > 2.5 && forward <= (retry ? 4 : 4.5) && Math.abs(lateral) <= .75
                 && Math.abs(turn) <= 4 && speed < 2 && Math.abs(yawRate) < 4)) {
             shortSince = -1;
             return false;
         }
         if (shortSince < 0) shortSince = now;
-        return now - flowerPushStart >= 350_000_000L && now - shortSince >= 200_000_000L;
+        return shortPushComplete(now);
+    }
+
+    private boolean shortPushComplete(long now) {
+        return shortSince >= 0 && now - shortSince >= 200_000_000L
+                && now - flowerPushStart >= (stage == Stage.FLOWER_RETURN ? 300_000_000L : 350_000_000L);
     }
 
     // A short flower path can stay busy while the chassis rests against the flower.
@@ -555,10 +561,14 @@ public final class GardenTestSequence {
             case FLOWER_BACK:
             case FLOWER_RETURN:
                 if (!pathDone) break;
-                if (rapid && stage == Stage.FLOWER_IN && !atGoal && shortSince >= 0
-                        && now - shortSince >= 200_000_000L) {
-                    firstPassEmpty = true;
-                    enter(Stage.FLOWER_BACK, now);
+                if (rapid && !atGoal && shortPushComplete(now)) {
+                    if (stage == Stage.FLOWER_IN) {
+                        firstPassEmpty = true;
+                        enter(Stage.FLOWER_BACK, now);
+                    } else {
+                        if (left) leftEmpty = true;
+                        enter(Stage.EXIT_FLOWER, now);
+                    }
                 } else if (!atGoal) stop("missed flower waypoint");
                 else if (stage == Stage.FLOWER_IN) enter(Stage.FLOWER_COLLECT, now);
                 else enter(stage == Stage.FLOWER_BACK ? Stage.FLOWER_RETURN : Stage.FLOWER_FINISH, now);

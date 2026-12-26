@@ -353,7 +353,7 @@ public abstract class RedNectarAuto extends OpMode {
                     done = flowerLeg ? test.settledFlower(sampleTime, atGoal ? miss : Double.POSITIVE_INFINITY, speedIn, turnRate)
                             : speedIn < 2 && Math.abs(turnRate) < 4;
                 }
-                if (rapid && before == Stage.FLOWER_IN) {
+                if (rapid && (before == Stage.FLOWER_IN || before == Stage.FLOWER_RETURN)) {
                     Velocity v = drive.velocity();
                     double dx = end.x() - pose.x(), dy = end.y() - pose.y();
                     if (test.shortContact(sampleTime, test.leftFlower() ? -dx : dy, test.leftFlower() ? dy : dx,

@@ -29,10 +29,10 @@ public class CheckNectarRapid {
                     check(cap == (before == FLOWER_IN ? .60 : .50), "push");
                     check(s.flowerSpeed(now, 3, .8, 0) == .20, "sideways push");
                 }
-                if (shortPush && before == FLOWER_IN) {
+                if (shortPush && (before == FLOWER_IN || empty)) {
                     atGoal = false;
                     arrived = s.shortContact(now, 3.85, 0, 0, 0, 0);
-                    check(arrived == (elapsed >= 360), "short push recovery");
+                    check(arrived == (elapsed >= (before == FLOWER_IN ? 360 : 310)), "short push recovery");
                 }
             }
             if (before == FLOWER_COLLECT || before == FLOWER_FINISH) {
@@ -79,6 +79,7 @@ public class CheckNectarRapid {
         run(true, false, false);
         run(true, true, false);
         run(false, false, true);
+        run(true, true, true); // Both physical pushes stop short at both flowers.
         System.out.println("Paired preload, rapid feed, missed pickups, short contact, both flowers and park passed");
     }
 }
