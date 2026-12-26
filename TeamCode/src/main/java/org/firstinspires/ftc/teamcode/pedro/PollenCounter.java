@@ -4,6 +4,7 @@ package org.firstinspires.ftc.teamcode.pedro;
 public final class PollenCounter {
     public enum Reading { UNKNOWN, CLEAR, BLOCKED }
     private static final long CLEAR_MS = 80;
+    private static final long FAST_CLEAR_MS = 45;
     private static final long FOURTH_CLEAR_MS = 30;
     private boolean fourthGap, gapLoaded;
     private static final long MATCH_MS = 1500;
@@ -38,6 +39,16 @@ public final class PollenCounter {
     }
 
     public void ramp(Reading reading, long ms, int direction, boolean loaded) {
+        ramp(reading, ms, direction, loaded, false);
+    }
+
+    public static boolean passing(double target, double left, double right, double amps, long ageMs) {
+        double speed = (left + right) / 2;
+        return target == 1400 && ageMs >= 0 && ageMs <= 60 && amps >= 2.7
+                && left > 0 && right > 0 && speed >= 800 && speed <= 1300;
+    }
+
+    public void ramp(Reading reading, long ms, int direction, boolean loaded, boolean passing) {
         // Outtake is an explicit inventory reset, even if no ball crosses D0.
         if (direction < 0) {
             resetLoad();
@@ -64,6 +75,11 @@ public final class PollenCounter {
         long previousSample = lastSample;
         lastSample = ms;
         boolean occupied = reading == Reading.BLOCKED;
+        boolean middle = estimate == 1 || estimate == 2;
+        boolean wasClear = clearSince >= 0;
+        // Only accept a short gap after at least two clear samples.
+        if (middle && occupied && clearSince >= 0 && previousSample > clearSince
+                && ms - clearSince >= FAST_CLEAR_MS && direction > 0) armed = true;
         if (occupied) {
             if (occupiedSince < 0) occupiedSince = ms;
         } else {
@@ -81,10 +97,12 @@ public final class PollenCounter {
             firstOccupied = -1;
             return;
         }
+        boolean quickPass = middle && wasClear && passing && direction > 0 && firstOccupied < 0
+                && previousSample >= 0 && ms - previousSample <= 60;
         if (firstOccupied < 0 || ms - firstOccupied > 100) {
             firstOccupied = ms;
             firstDirection = direction;
-            return;
+            if (!quickPass) return;
         }
         // Consume each obstruction once, including idle events. A held ball
         // must not become a new pickup when the intake is switched on.

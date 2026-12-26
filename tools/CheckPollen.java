@@ -65,6 +65,30 @@ public final class CheckPollen {
         check(PollenCounter.loaded(1400, 1080, 1180, 4.1, 30), "loaded intake");
         check(!PollenCounter.loaded(1400, 1080, 1180, 4.1, 130), "stale amps");
         check(!PollenCounter.loaded(1400, 0, 0, 6, 10), "stall");
+        check(PollenCounter.passing(1400, 1260, 1240, 3.16, 7), "brief loaded pass");
+        check(!PollenCounter.passing(1400, 1260, 1240, 3.16, 90), "stale pass");
+        PollenCounter fast = new PollenCounter();
+        fast.ramp(CLEAR, 0, 1);
+        fast.ramp(CLEAR, 90, 1);
+        fast.ramp(BLOCKED, 110, 1);
+        fast.ramp(BLOCKED, 125, 1);
+        fast.ramp(CLEAR, 140, 1);
+        fast.ramp(CLEAR, 155, 1);
+        fast.ramp(BLOCKED, 170, 1, false, true);
+        check(fast.estimate() == 1, "short bounce under load");
+        fast.ramp(CLEAR, 190, 1);
+        fast.ramp(CLEAR, 220, 1);
+        fast.ramp(BLOCKED, 245, 1);
+        fast.ramp(CLEAR, 260, 1);
+        check(fast.estimate() == 1, "unsupported single reading");
+        fast.ramp(CLEAR, 350, 1);
+        fast.ramp(BLOCKED, 380, 1, false, true);
+        check(fast.estimate() == 2, "single reading with motor evidence");
+        fast.ramp(CLEAR, 400, 1);
+        fast.ramp(CLEAR, 425, 1);
+        fast.ramp(BLOCKED, 450, 1);
+        fast.ramp(BLOCKED, 465, 1);
+        check(fast.estimate() == 3, "two readings after fast gap");
         for (int test = 0; test < 6; test++) {
             PollenCounter stack = new PollenCounter();
             for (int i = 0; i < 3; i++) {
