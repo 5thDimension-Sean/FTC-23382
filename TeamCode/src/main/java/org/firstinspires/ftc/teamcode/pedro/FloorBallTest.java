@@ -1,21 +1,16 @@
 package org.firstinspires.ftc.teamcode.pedro;
 
 import android.os.SystemClock;
-import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.TunerRunLog;
 import com.qualcomm.hardware.dfrobot.HuskyLens;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.DistanceSensor;
-import com.qualcomm.robotcore.hardware.NormalizedColorSensor;
-import com.qualcomm.robotcore.hardware.NormalizedRGBA;
-import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.ShooterIndicator;
 
-import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,18 +30,24 @@ public final class FloorBallTest extends LinearOpMode {
     private String cameraStatus = "Waiting";
 
     @Override public void runOpMode() throws InterruptedException {
-        List<NormalizedColorSensor> sensors = hardwareMap.getAll(NormalizedColorSensor.class);
-        int index = 0;
-        AnalogInput laser = hardwareMap.tryGet(AnalogInput.class, "laserSensor");
-        AnalogInput otherInput = hardwareMap.tryGet(AnalogInput.class, "analog");
+        // Same raw input as Ramp Sensor Finder. No robot configuration edit required.
+        LynxModule rampHub = null;
+        for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) {
+            if (hub.getModuleAddress() == 2) rampHub = hub;
+        }
+        if (rampHub == null) {
+            telemetry.addLine("Missing Expansion Hub 2 - cannot read ramp D0");
+            telemetry.update();
+            waitForStart();
+            return;
+        }
         int attempts = 0;
         // Driver labels for validating sensors. Pickup attempts can fail.
         int held = -1;
         ShooterIndicator indicator = new ShooterIndicator();
-        double empty = Double.NaN, blocked = Double.NaN;
-        TunerRunLog log = new TunerRunLog("Pollen", "running", "laser_V", "empty_V", "blocked_V",
+        TunerRunLog log = new TunerRunLog("Pollen", "running", "hub2_D0", "estimated_held",
                 "yellow_id", "visible", "single_camera_id", "intake_direction", "events", "recent_yellow", "sustained_occupancy",
-                "blocker_command", "analog_V", "attempt", "target_tps", "left_tps", "right_tps",
+                "blocker_command", "attempt", "target_tps", "left_tps", "right_tps",
                 "left_A", "right_A", "current_age_ms", "driver_held");
         HuskyLens camera = hardwareMap.tryGet(HuskyLens.class, "husky");
         try {
@@ -73,12 +74,7 @@ public final class FloorBallTest extends LinearOpMode {
                 int direction = 0;
                 if (!isStarted()) {
                     telemetry.addLine("D-pad up/down yellow ID");
-                    telemetry.addLine(laser == null ? "D-pad left/right sensor" : "G1 X = empty (red), B = blocked (green)");
-                    telemetry.addLine("After START: G1 RT toggles intake, hold LT to reverse");
-                    if (!sensors.isEmpty()) {
-                        if (gamepad1.dpadRightWasPressed()) index = (index + 1) % sensors.size();
-                        if (gamepad1.dpadLeftWasPressed()) index = (index + sensors.size() - 1) % sensors.size();
-                    }
+                    telemetry.addLine("Start empty. G1 RT toggles intake, LT reverses");
                     if (gamepad1.dpadUpWasPressed()) yellowId++;
                     if (gamepad1.dpadDownWasPressed()) yellowId = Math.max(1, yellowId - 1);
                 } else if (!running || gamepad1.aWasPressed()) {
@@ -94,8 +90,7 @@ public final class FloorBallTest extends LinearOpMode {
                 if (running) {
                     if (gamepad2.dpadUpWasPressed()) held = Math.min(4, held + 1);
                     if (gamepad2.dpadDownWasPressed()) held = Math.max(0, held - 1);
-                    indicator.show(ShooterLight.inventory(held));
-                    telemetry.addData("Manual held (G2 up/down)", "%d / 4  %s", held, indicator.status());
+                    telemetry.addData("Manual held (G2 up/down)", held);
                     if (gamepad1.yWasPressed()) attempts++;
                     boolean pressed = gamepad1.rightTriggerWasPressed();
                     boolean reverse = gamepad1.left_trigger > 0.5;
@@ -128,34 +123,22 @@ public final class FloorBallTest extends LinearOpMode {
                 telemetry.addData("Floor pollen (ID " + yellowId + ")", camera == null ? "Check husky"
                         : frameTime < 0 ? cameraStatus
                         : SystemClock.elapsedRealtime() - frameTime > 350 ? "Stale" : Integer.toString(visible));
-                double otherVolts = Double.NaN;
-                if (otherInput != null) {
-                    try {
-                        otherVolts = otherInput.getVoltage();
-                        telemetry.addData("Other input (analog)", "%.3f V", otherVolts);
-                    } catch (RuntimeException failure) {
-                        telemetry.addLine("Other analog input unavailable");
-                    }
+                PollenCounter.Reading state = PollenCounter.Reading.UNKNOWN;
+                try {
+                    LynxModule.BulkData data = rampHub.getBulkData();
+                    if (!data.isFake()) state = data.getDigitalChannelState(0)
+                            ? PollenCounter.Reading.BLOCKED : PollenCounter.Reading.CLEAR;
+                } catch (RuntimeException failure) {
+                    // Do not interpret a failed read as an empty ramp.
                 }
-                double volts = Double.NaN;
-                if (laser != null) {
-                    try {
-                        volts = laser.getVoltage();
-                    } catch (RuntimeException failed) {
-                        telemetry.addLine("Laser read failed");
-                    }
-                    if (!running) {
-                        if (gamepad1.xWasPressed()) empty = volts;
-                        if (gamepad1.bWasPressed()) blocked = volts;
-                    }
-                    PollenCounter.Reading state = PollenCounter.laser(volts, empty, blocked);
-                    telemetry.addData("Laser", "%.3f V %s | empty %.3f blocked %.3f", volts, state, empty, blocked);
-                    if (state == PollenCounter.Reading.UNKNOWN) telemetry.addLine("Check X/B calibration in INIT");
-                    counter.ramp(state, SystemClock.elapsedRealtime());
-                } else if (sensors.isEmpty()) telemetry.addLine("No ramp sensor configured");
-                else if (running) readRamp(sensors.get(index), true);
-                else {
-                    for (int i = 0; i < sensors.size(); i++) readRamp(sensors.get(i), i == index);
+                telemetry.addData("Hub 2 D0", state);
+                double raw = state == PollenCounter.Reading.UNKNOWN ? Double.NaN
+                        : state == PollenCounter.Reading.BLOCKED ? 1 : 0;
+                if (running) {
+                    counter.ramp(state, SystemClock.elapsedRealtime(), direction);
+                    indicator.show(state == PollenCounter.Reading.UNKNOWN
+                            ? ShooterLight.OFF : ShooterLight.inventory(counter.estimate()));
+                    telemetry.addData("Estimated held", "%d / 4  %s", counter.estimate(), indicator.status());
                 }
                 if (!running && frameTime >= 0 && SystemClock.elapsedRealtime() - frameTime <= 350) {
                     telemetry.addData("Camera IDs in view", ids.isEmpty() ? "None" : ids.toString());
@@ -167,10 +150,10 @@ public final class FloorBallTest extends LinearOpMode {
                     telemetry.addLine(counter.armed() ? "Ready | A resets" : "Waiting for clear ramp | A resets");
                 }
                 boolean fresh = frameTime >= 0 && SystemClock.elapsedRealtime() - frameTime <= 350;
-                log.record(false, running ? 1 : 0, volts, empty, blocked, yellowId, fresh ? visible : -1,
+                log.record(false, running ? 1 : 0, raw, running ? counter.estimate() : -1, yellowId, fresh ? visible : -1,
                         fresh && ids.size() == 1 ? ids.iterator().next() : -1, direction,
                         counter.arrivals(), counter.withSightings(), counter.sustainedOccupancy() ? 1 : 0,
-                        blockerOpen ? OPEN : CLOSED, otherVolts, attempts, rollers.targetTicksPerSecond(),
+                        blockerOpen ? OPEN : CLOSED, attempts, rollers.targetTicksPerSecond(),
                         rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
                         forward ? rollers.leftCurrentAmps() : Double.NaN,
                         forward ? rollers.rightCurrentAmps() : Double.NaN, rollers.currentSampleAgeMs(), held);
@@ -187,22 +170,6 @@ public final class FloorBallTest extends LinearOpMode {
         }
     }
 
-    private void readRamp(NormalizedColorSensor sensor, boolean selected) {
-        String name = (selected ? "> " : "") + hardwareMap.getNamesOf(sensor);
-        PollenCounter.Reading reading = PollenCounter.Reading.UNKNOWN;
-        try {
-            NormalizedRGBA rgb = sensor.getNormalizedColors();
-            boolean distance = sensor instanceof DistanceSensor;
-            double cm = distance ? ((DistanceSensor) sensor).getDistance(DistanceUnit.CM) : Double.NaN;
-            reading = PollenCounter.classify(cm, rgb.red, rgb.green, rgb.blue);
-            telemetry.addData(name, "%s %.1f cm R%.4f G%.4f B%.4f",
-                    reading, cm, rgb.red, rgb.green, rgb.blue);
-            if (selected && !distance) telemetry.addLine("No distance sensor - ramp detection disabled");
-        } catch (RuntimeException failure) {
-            telemetry.addData(name, "Read failed");
-        }
-        if (selected) counter.ramp(reading, SystemClock.elapsedRealtime());
-    }
     // Keep slow camera requests out of the ramp sampling loop.
     private void pollCamera(HuskyLens camera, ExecutorService worker) throws InterruptedException {
         long now = SystemClock.elapsedRealtime();
