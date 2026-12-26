@@ -45,7 +45,7 @@ public final class GardenTestSequence {
     }
     private boolean left;
     public boolean leftFlower() { return left; }
-    // Allow time for two field traversals, one pickup and at least a partial volley.
+    // Only the fully paired auto skips the left trip to reserve parking time.
     private static final long LEFT_START_LIMIT_NS = 20_500_000_000L;
     // The last volley already has the loader retracted. Leave 0.18 s to close
     // and over 1.6 s for the 26-inch park before the 29.5 s hard stop.
@@ -625,7 +625,7 @@ public final class GardenTestSequence {
             case EXIT_FLOWER:
                 if (atGoal) {
                     if (left) enter(Stage.LEFT_SHOT_RETURN, now);
-                    else if (twoTip && now - started <= LEFT_START_LIMIT_NS) enter(Stage.LEFT_APPROACH, now);
+                    else if (twoTip && (rapid || now - started <= LEFT_START_LIMIT_NS)) enter(Stage.LEFT_APPROACH, now);
                     else enter(Stage.PARK, now);
                 }
                 else if (pathDone) stop("loader not clear of flower");

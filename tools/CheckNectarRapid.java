@@ -17,6 +17,12 @@ public class CheckNectarRapid {
         for (int ms = 0; ms < 29500 && s.stage() != STOPPED; ms += 10) {
             long now = ms * MS;
             Stage before = s.stage();
+            // Replay the 12:03 run that previously went straight to park.
+            boolean lateExit = before == EXIT_FLOWER && !s.leftFlower() && !retry && !shortPush;
+            if (lateExit) {
+                ms = 20530;
+                now = ms * MS;
+            }
             int elapsed = ms - started;
             boolean arrived = true, atGoal = true;
             check(before != COLLECT && before != BACK_UP && before != REENTER, "garden check");
@@ -47,6 +53,7 @@ public class CheckNectarRapid {
             boolean wasOpen = s.open();
             double measured = before == PRELOAD ? 1420 : elapsed == 750 ? 1100 : 1440;
             s.update(now, true, aligned, 1460, measured, arrived, atGoal);
+            if (lateExit) check(s.stage() == LEFT_APPROACH, "skipped left flower at 20.53 s");
             if (s.open()) {
                 check(s.shooting() && aligned && measured > 1100, "unsafe open");
                 if (before == PRELOAD) {

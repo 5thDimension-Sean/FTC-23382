@@ -112,7 +112,8 @@ public abstract class RedNectarAuto extends OpMode {
         telemetry.addData("Loader test: hold G1 X down, release to stow", "command %.4f / port %d",
                 matchLoader.position(), matchLoader.port());
         telemetry.addData("Pose", drive.pose());
-        telemetry.addLine("Garden 100% to 22% > cross 100% > shoot > top flower > shoot > left if clear by 20.5s > shoot > park");
+        telemetry.addLine("Garden 100% to 22% > cross 100% > shoot > top flower > shoot > "
+                + (rapid ? "left flower" : "left if clear by 20.5s") + " > shoot > park");
     }
 
     @Override public void start() {
