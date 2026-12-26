@@ -315,7 +315,21 @@ public class teleop extends OpMode {
         }
         boolean manualTurret = holdTurret || gamepad2.b || gamepad2.x;
         Pose fieldPose = current;
-        if (gamepad1.dpadDownWasPressed() && fieldPoseKnown) {
+        boolean downPressed = gamepad1.dpadDownWasPressed();
+        boolean resetHive = hiveTrial() && downPressed;
+        if (resetHive) {
+            cancelPositionReset();
+            resetStatus = "Reacquiring Hive";
+            holdTurret = turretCenteredMode = false;
+            manualTurret = gamepad2.b || gamepad2.x;
+            turret.pauseTargeting();
+            pendingHiveReference = null;
+            java.util.Arrays.fill(hiveAimReferences, null);
+            java.util.Arrays.fill(tapeReference, false);
+            guard.requestTrackingReset(now);
+            RobotLog.ii("HiveReset", "Requested yaw=%.1f turret=%.1f field=%b",
+                    Math.toDegrees(velocity.omega), turret.commandedAngleDegrees(), fieldPoseKnown);
+        } else if (!hiveTrial() && downPressed && fieldPoseKnown) {
             visionEnabled = !visionEnabled;
             if (!visionEnabled) {
                 cancelPositionReset();
@@ -325,9 +339,15 @@ public class teleop extends OpMode {
             }
             turret.setVisionPolling(visionEnabled);
         }
-        telemetry.addData("Limelight (G1 D-down)", !fieldPoseKnown ? "On until field pose acquired"
-                : visionEnabled ? "On" : "Paused, Pinpoint only");
-        if (visionEnabled && !turretCenteredMode) {
+        if (guard.reacquiring()) {
+            // Require a new driver request after lock, even if RB was pressed during search.
+            shootingEnabled = blockerToggledOpen = blockerRequested = automaticBurst = false;
+        }
+        if (!hiveTrial()) {
+            telemetry.addData("Limelight (G1 D-down)", !fieldPoseKnown ? "On until field pose acquired"
+                    : visionEnabled ? "On" : "Paused, Pinpoint only");
+        }
+        if (!resetHive && visionEnabled && !turretCenteredMode) {
             fieldPose = updatePositionReset(fieldPose, !poseReady || manualTurret || outtakeRunning);
         }
         if (hiveTrial() && gamepad1.aWasPressed()) {
@@ -368,6 +388,7 @@ public class teleop extends OpMode {
         boolean frozen = guard.freeze(shootingEnabled || manualBlockerOpen, automaticBurst || manualBlockerOpen);
         telemetry.addData("Hive reference / rejected", "%s / %d", frozen ? "Burst lock" : "Live", guard.rejected());
         candidateDx = candidateDy = Double.NaN;
+        boolean awaitingHive = guard.reacquiring();
         boolean settled = canObserve && !frozen && guard.settled(turret.commandedAngleDegrees(), now);
         if (settled && turret.tagConfirmed()) {
             standaloneAudienceSide = audienceSide;
@@ -414,7 +435,20 @@ public class teleop extends OpMode {
         if (fieldPoseKnown) {
             telemetry.addData("Hive center XY (in)", "%.1f, %.1f", cell.x(), cell.y());
         }
-        boolean confirmedFrame = cell != null;
+        boolean confirmedFrame = cell != null && !guard.reacquiring();
+        if (awaitingHive && confirmedFrame) {
+            resetStatus = "Hive reacquired";
+            gamepad1.rumble(180);
+            RobotLog.ii("HiveReset", "Reacquired cell=%d", targetIndex);
+        }
+        if (hiveTrial()) {
+            telemetry.addData("Hive reset (G1 D-down)", !guard.reacquiring()
+                    ? (confirmedFrame ? "Locked" : "Press to reacquire")
+                    : !poseReady ? "Waiting for Pinpoint"
+                    : !still ? "Stop driving and check Pinpoint yaw"
+                    : manualTurret || turretCenteredMode ? "Resume turret with G2 D-right"
+                    : !settled ? "Settling" : "Waiting for matching Hive tags");
+        }
         boolean tracking = poseReady && !turretCenteredMode && !manualTurret && !resetRequested && !outtakeRunning;
         // Keep the existing standalone start-relative target in the same frame as Pinpoint velocity.
         if (!confirmedFrame) cell = fieldToLocalAimFrame.invert().compose(turret.standaloneGoal());
@@ -433,6 +467,7 @@ public class teleop extends OpMode {
                 // Explicit driver alignment, independent of tag visibility. Session-local.
                 hiveAimReferences[targetIndex] = Constants.turretPivot(fieldPose).compose(new Pose(48, 0));
                 tapeReference[targetIndex] = true;
+                if (guard.reacquiring()) guard.referenceUpdated();
                 pendingHiveReference = null;
                 calibrationTps = shots.speedForRange(48, ShotTable.TRIAL_PRESET_TPS);
                 flywheelTrimTps = 0;
@@ -624,7 +659,7 @@ public class teleop extends OpMode {
                 turret.moveTurretManual(gamepad2.b ? 1 : 0);
             } else if (hiveTrial() && !confirmedFrame) {
                 // Keep the camera straight ahead while the driver faces the selected tag row.
-                turret.setTurretAngleDegrees(0);
+                if (!guard.keepCameraAngle(now, turret.tagConfirmed())) turret.setTurretAngleDegrees(0);
             } else if (poseReady && Double.isFinite(velocity.omega)) {
                 turret.aimTeleOp(pivot, cell, aimTrim, velocity.omega, still, telemetry);
             }
@@ -984,6 +1019,7 @@ public class teleop extends OpMode {
                         guard.resetStop();
                         pendingHiveReference = null;
                         fieldPoseKnown = true;
+                        if (guard.reacquiring()) guard.referenceUpdated();
                         resetStatus = String.format(java.util.Locale.US, "Applied at (%.1f, %.1f)", current.x(), current.y());
                         resetRequested = false;
                         resetStartPose = null;

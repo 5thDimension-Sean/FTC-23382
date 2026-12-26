@@ -23,7 +23,28 @@ public final class TeleOpGuard {
         return now - stableSince >= 450_000_000L;
     }
 
-    public void referenceUpdated() { refreshed = true; }
+    private boolean reacquiring;
+    private long resetAt;
+
+    // Motion restarts the settling interval, but cannot restore the discarded lock.
+    public void requestTrackingReset(long now) {
+        resetStop();
+        rowHeading = Double.NaN;
+        reacquiring = true;
+        resetAt = now;
+    }
+
+    public boolean reacquiring() { return reacquiring; }
+
+    // Give the current camera view time to lock before returning to forward search.
+    public boolean keepCameraAngle(long now, boolean confirmed) {
+        return reacquiring && (confirmed || now - resetAt < 2_000_000_000L);
+    }
+
+    public void referenceUpdated() {
+        refreshed = true;
+        reacquiring = false;
+    }
 
     public boolean refreshed() { return refreshed; }
     private int pendingCount;

@@ -182,6 +182,20 @@ public class CheckShots {
         guard.observeHeading(Math.PI);
         check(Math.PI, guard.zoneHeading(Double.NaN));
         check(0, guard.zoneHeading(0));
+        guard.referenceUpdated();
+        guard.freeze(true, true);
+        guard.requestTrackingReset(0);
+        if (!guard.reacquiring() || guard.refreshed() || guard.freeze(true, false)
+                || Double.isFinite(guard.zoneHeading(Double.NaN)) || guard.settled(15, 0)
+                || guard.settled(15, 449*ms) || !guard.settled(15, 450*ms))
+            throw new AssertionError("Reset must discard lock and wait for fresh observations");
+        guard.resetStop();
+        if (!guard.reacquiring() || !guard.keepCameraAngle(1999*ms, false)
+                || guard.keepCameraAngle(2000*ms, false) || !guard.keepCameraAngle(2100*ms, true))
+            throw new AssertionError("Preserve visible Hive during reacquisition");
+        guard.referenceUpdated();
+        if (guard.reacquiring() || guard.keepCameraAngle(2200*ms, true))
+            throw new AssertionError("Resume tracking after a fresh fix");
         check(-2, ShotTable.redNectarTrimDegrees(129.1, 136.9, false, false));
         check(-1, ShotTable.redNectarTrimDegrees(123, 130, false, false));
         check(0, ShotTable.redNectarTrimDegrees(120, 135, false, false));
