@@ -12,6 +12,10 @@ public final class PollenCounter {
     private long clearSince = -1, firstOccupied = -1, lastSeen = -1;
     private boolean armed;
     private int arrivals, withSightings, estimate, firstDirection;
+    private int firstWindows, fourthWindows;
+    private double stackAmps, stackSpeed;
+    private long ignoreBeamUntil = -1;
+    private boolean fromLoad;
 
     public static boolean candidate(int id, int yellowId, int width, int height) {
         int small = Math.min(width, height);
@@ -26,8 +30,7 @@ public final class PollenCounter {
         ramp(reading, ms, direction, false);
     }
 
-    // Calibrated for the 1400 TPS intake test. Three balls can also load the
-    // rollers, so load only corroborates a short gap, never a pickup by itself.
+    // Instantaneous load corroborates short gaps. Continuous load is handled separately.
     public static boolean loaded(double target, double left, double right, double amps, long ageMs) {
         double speed = (left + right) / 2;
         return target == 1400 && ageMs >= 0 && ageMs <= 100 && amps >= 3.6
@@ -37,6 +40,9 @@ public final class PollenCounter {
     public void ramp(Reading reading, long ms, int direction, boolean loaded) {
         // Outtake is an explicit inventory reset, even if no ball crosses D0.
         if (direction < 0) {
+            resetLoad();
+            ignoreBeamUntil = -1;
+            fromLoad = false;
             estimate = arrivals = withSightings = 0;
             occupiedSince = lastSample = clearSince = firstOccupied = lastSeen = -1;
             armed = fourthGap = gapLoaded = false;
@@ -82,8 +88,10 @@ public final class PollenCounter {
         }
         // Consume each obstruction once, including idle events. A held ball
         // must not become a new pickup when the intake is switched on.
-        if (direction > 0 && direction == firstDirection) {
-            estimate = Math.min(4, estimate + 1);
+        if (direction > 0 && direction == firstDirection && estimate < 4 && firstOccupied >= ignoreBeamUntil) {
+            estimate++;
+            fromLoad = false;
+            resetLoad();
         }
         arrivals++;
         if (lastSeen >= 0 && ms >= lastSeen && ms - lastSeen <= MATCH_MS) withSightings++;
@@ -91,6 +99,46 @@ public final class PollenCounter {
         fourthGap = false;
         firstOccupied = -1;
     }
+
+    private void resetLoad() {
+        firstWindows = fourthWindows = 0;
+        stackAmps = stackSpeed = 0;
+    }
+
+    /** Call after ramp(). Use distinct 300 ms windows, never repeated samples of one window. */
+    public void observeCompression(IntakeCompression load, Reading reading) {
+        if (reading == Reading.UNKNOWN || !load.detected()) {
+            resetLoad();
+            return;
+        }
+        if (reading != Reading.CLEAR) firstWindows = 0;
+        if (!load.newWindow()) return;
+        if (estimate == 0 && armed && reading == Reading.CLEAR) {
+            if (++firstWindows >= 3) {
+                estimate = 1;
+                fromLoad = true;
+                ignoreBeamUntil = lastSample + 500; // Suppress a late crossing by the same ball.
+            }
+        } else if (estimate == 3 && reading == Reading.BLOCKED && sustainedOccupancy()) {
+            // A fixed current threshold cannot distinguish three from four.
+            // Learn the compressed three-ball stack, then require a second load step.
+            if (load.amps() >= 3.5 && load.amps() < 4.5 && load.speed() >= 1100) {
+                stackAmps = load.amps();
+                stackSpeed = load.speed();
+            }
+            boolean step = stackAmps > 0 && load.amps() >= Math.max(4.6, stackAmps + 0.55)
+                    && load.speed() <= Math.min(1080, stackSpeed - 65);
+            fourthWindows = step ? fourthWindows + 1 : 0;
+            if (fourthWindows >= 2) {
+                estimate = 4;
+                fromLoad = true;
+            }
+        } else {
+            fourthWindows = 0;
+        }
+    }
+
+    public boolean fromLoad() { return fromLoad; }
 
     public boolean sustainedOccupancy() {
         return occupiedSince >= 0 && lastSample - occupiedSince >= OCCUPIED_MS;

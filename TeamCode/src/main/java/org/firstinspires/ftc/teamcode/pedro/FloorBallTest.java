@@ -50,7 +50,7 @@ public class FloorBallTest extends LinearOpMode {
                 "yellow_id", "visible", "single_camera_id", "intake_direction", "events", "recent_yellow", "sustained_occupancy",
                 "blocker_command", "attempt", "target_tps", "left_tps", "right_tps",
                 "left_A", "right_A", "current_age_ms", "driver_held",
-                "compression", "window_A", "window_tps", "camera_enabled");
+                "compression", "window_A", "window_tps", "camera_enabled", "count_from_load");
         IntakeCompression compression = new IntakeCompression();
         HuskyLens camera = useCamera() ? hardwareMap.tryGet(HuskyLens.class, "husky") : null;
         try {
@@ -154,9 +154,11 @@ public class FloorBallTest extends LinearOpMode {
                             rollers.targetTicksPerSecond(), rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
                             rollers.leftCurrentAmps() + rollers.rightCurrentAmps(), rollers.currentSampleAgeMs());
                     counter.ramp(state, SystemClock.elapsedRealtime(), direction, loaded);
+                    if (!useCamera()) counter.observeCompression(compression, state);
                     indicator.show(direction >= 0 && state == PollenCounter.Reading.UNKNOWN
                             ? ShooterLight.OFF : ShooterLight.inventory(counter.estimate()));
-                    telemetry.addData("Estimated held", "%d / 4  %s", counter.estimate(), indicator.status());
+                    telemetry.addData("Estimated held", "%d / 4  %s%s", counter.estimate(), indicator.status(),
+                            counter.fromLoad() ? " (compression)" : "");
                 }
                 if (!running && frameTime >= 0 && SystemClock.elapsedRealtime() - frameTime <= 350) {
                     telemetry.addData("Camera IDs in view", ids.isEmpty() ? "None" : ids.toString());
@@ -175,7 +177,8 @@ public class FloorBallTest extends LinearOpMode {
                         rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
                         forward ? rollers.leftCurrentAmps() : Double.NaN,
                         forward ? rollers.rightCurrentAmps() : Double.NaN, rollers.currentSampleAgeMs(), held,
-                        compression.detected() ? 1 : 0, compression.amps(), compression.speed(), useCamera() ? 1 : 0);
+                        compression.detected() ? 1 : 0, compression.amps(), compression.speed(), useCamera() ? 1 : 0,
+                        counter.fromLoad() ? 1 : 0);
                 telemetry.addData("Pollen log", log.status());
                 telemetry.update();
                 sleep(10);

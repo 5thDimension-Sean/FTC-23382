@@ -93,6 +93,34 @@ public final class CheckPollen {
             stack.ramp(BLOCKED, 1640, 1);
             check(stack.estimate() == 1, "next pickup starts at one");
         }
+        PollenCounter missed = new PollenCounter();
+        IntakeCompression load = new IntakeCompression();
+        for (int ms = 0; ms <= 1200; ms += 20) {
+            missed.ramp(CLEAR, ms, 1);
+            load.update(ms, true, 1400, 1310, 1330, 2.5, 0);
+            missed.observeCompression(load, CLEAR);
+        }
+        check(missed.estimate() == 1 && missed.fromLoad(), "missed first beam");
+        missed.ramp(BLOCKED, 1220, 1);
+        missed.ramp(BLOCKED, 1240, 1);
+        check(missed.estimate() == 1, "late crossing counted twice");
+        for (int ms : new int[]{1800, 2100}) {
+            missed.ramp(CLEAR, ms, 1);
+            missed.ramp(CLEAR, ms + 100, 1);
+            missed.ramp(BLOCKED, ms + 130, 1);
+            missed.ramp(BLOCKED, ms + 160, 1);
+        }
+        for (int ms = 2280; ms < 6000; ms += 20) {
+            boolean heavy = ms >= 4800 || (ms >= 3500 && ms < 3700);
+            int speed = heavy ? 1040 : 1140;
+            missed.ramp(BLOCKED, ms, 1);
+            load.update(ms, true, 1400, speed, speed, heavy ? 4.9 : 4.1, 0);
+            missed.observeCompression(load, BLOCKED);
+            if (ms < 5000) check(missed.estimate() == 3, "stack or brief pressure");
+        }
+        check(missed.estimate() == 4 && missed.fromLoad(), "fourth with blocked beam");
+        missed.ramp(BLOCKED, 6000, -1);
+        check(missed.estimate() == 0 && !missed.fromLoad(), "reset inferred count");
         System.out.println("Pollen checks passed");
     }
 }
