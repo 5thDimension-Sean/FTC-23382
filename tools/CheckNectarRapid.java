@@ -124,6 +124,30 @@ public class CheckNectarRapid {
         }
     }
 
+    private static void checkGardenSpeed() {
+        GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
+        int ms = 0;
+        while (s.stage() != FAR_SHOT && ms < 10000) {
+            if (s.stage() == CROSS) s.crossingPosition(70, 7, 120.25);
+            s.update(ms * MS, true, true, 1465, 1420, true, true);
+            ms += 10;
+        }
+        check(s.stage() == FAR_SHOT, "garden setup");
+        for (int i = 0; i < 60; i++, ms += 10)
+            s.update(ms * MS, true, true, 1465, 1400, false, true);
+        s.update(ms * MS, true, true, 1465, 1440, false, true);
+        check(s.open(), "first garden feed");
+        s.update((ms+20)*MS, true, true, 1465, 1340, false, true);
+        s.update((ms+120)*MS, true, true, 1465, 1300, false, true);
+        check(s.wheelCommand(1465, 1300) >= 1485, "lost recovery boost");
+        s.update((ms+220)*MS, true, true, 1465, 1460, false, true);
+        check(s.open() && s.wheelCommand(1465, 1460) <= 1472.5, "late boost");
+        s.update((ms+240)*MS, true, true, 1465, 1500, false, true);
+        check(!s.open() && s.wheelCommand(1465, 1500) <= 1465, "garden overspeed");
+        s.update((ms+260)*MS, true, true, 1465, 1460, false, true);
+        check(s.open(), "garden recovery");
+    }
+
     private static void checkRecovery() {
         NectarControl c = new NectarControl();
         check(!c.waitForDrivePose(0, true, false, 30, 70, 0), "healthy drive");
@@ -151,6 +175,7 @@ public class CheckNectarRapid {
     }
 
     public static void main(String[] args) {
+        checkGardenSpeed();
         checkRecovery();
         check(GardenTestSequence.parkShotTps(56.55, 10.62, 121.5) > 1400, "park speed");
         check(GardenTestSequence.parkShotTps(56.55, 37, 120) == 0, "wrong position");

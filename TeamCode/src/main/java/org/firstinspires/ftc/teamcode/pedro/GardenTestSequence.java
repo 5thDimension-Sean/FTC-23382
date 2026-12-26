@@ -441,6 +441,14 @@ public final class GardenTestSequence {
         stage = Stage.STOPPED;
     }
 
+    // At the diagonal garden shot the wheel recovered to 1500 on a 1465
+    // request. Remove accumulated recovery boost as it returns to speed.
+    private static double gardenCommand(double target, double measured, double command) {
+        if (!(target > 0) || !Double.isFinite(target + measured + command)) return 0;
+        double headroom = Math.max(0, 1.5 * (target - measured));
+        return Math.min(command, target + headroom);
+    }
+
     private void rapidShot(long now, boolean localized, boolean aligned, boolean atGoal,
                            double target, double measured) {
         if (open) feedNs += now - lastFeedUpdate;
@@ -465,10 +473,14 @@ public final class GardenTestSequence {
         else if (readySince < 0) readySince = now;
         boolean permitted = valid && (feedNs > 0 || now - readySince >= aimDwellNs());
         rapidTarget = readiness.burstTarget(target, measured);
+        // Keep the entry ceiling throughout garden feed, even after a load dip.
+        boolean overspeed = stage == Stage.FAR_SHOT && measured > rapidTarget + 20;
+        permitted &= !overspeed;
         open = readiness.rapidDriverFeed(true, permitted, rapidTarget, measured, now, false);
         if (open && firstFeedAt < 0) firstFeedAt = now;
         rapidCommand = readiness.driverCommand(rapidTarget, measured, now);
-        status = !valid ? "waiting for pose and aim" : !permitted ? "settling aim"
+        if (stage == Stage.FAR_SHOT) rapidCommand = gardenCommand(rapidTarget, measured, rapidCommand);
+        status = !valid ? "waiting for pose and aim" : overspeed ? "garden overspeed" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";
     }
 
