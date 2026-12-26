@@ -131,7 +131,7 @@ public class Constants {
         return teleOpAutoAlliance;
     }
 
-    private static Follower create(HardwareMap h, Localizer localizer) {
+    static Follower create(HardwareMap h, Localizer localizer) {
         return new Follower(
                 localizer,
                 new Mecanum(h, drivetrainConfig) {

@@ -50,6 +50,8 @@ public final class GardenTestSequence {
     // The last volley already has the loader retracted. Leave 0.18 s to close
     // and over 1.6 s for the 26-inch park before the 29.5 s hard stop.
     private static final long LEFT_FEED_LIMIT_NS = 27_650_000_000L;
+    // Rapid finishes in place. Reserve time only for closing the blocker.
+    private static final long PARKED_FEED_LIMIT_NS = 29_250_000_000L;
     private long settledSince = -1, lastSettleSample = -1;
 
     public static final double ARRIVAL_IN = 1.25;
@@ -73,13 +75,15 @@ public final class GardenTestSequence {
         if (flowerPushStart < 0) flowerPushStart = now;
         long duration = retry ? 300_000_000L : 350_000_000L;
         if (now - flowerPushStart >= duration) return .20;
-        if (rapid) return retry ? .50 : .60;
+        if (rapid) return .60;
         return retry ? .40 : .50;
     }
 
     // The table volley uses the measured pivot and tag trim, not the nominal endpoint.
     // Use the same tolerance for arrival, shooting and clearance before the flower.
     public boolean nearGoal(double distance, double headingDeg) {
+        if (rapid && left && (stage == Stage.LEFT_SHOT_RETURN || stage == Stage.FLOWER_SHOT))
+            return distance <= ARRIVAL_IN && Math.abs(headingDeg) <= 4;
         boolean crossing = stage == Stage.LEFT_SHOT_RETURN || (left && stage == Stage.FLOWER_SHOT) || stage == Stage.CROSS || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
         // Flower contact varies with the loader. Keep the same window through
         // both pickup dwells and the final aim check, but not the reverse path.
@@ -154,10 +158,9 @@ public final class GardenTestSequence {
         }
         if (settledSince < 0 || now - lastSettleSample > 100_000_000L) settledSince = now;
         lastSettleSample = now;
-        return now - settledSince >= 120_000_000L;
+        return now - settledSince >= (rapid ? 70_000_000L : 120_000_000L);
     }
-    // Require a sustained load to skip the retry. Stale or ambiguous readings
-    // get one more pass, never a loop of repeated pushes.
+    // Diagnostic only. A sustained roller load can still be a partial pickup.
     private int loadedSamples;
     private long loadedSince = -1;
     public boolean flowerLoaded(long now) {
@@ -206,8 +209,9 @@ public final class GardenTestSequence {
     // A sustained unloaded signature on both passes is evidence of an empty pickup.
     // Unknown or stale readings are not evidence of an empty flower.
     public boolean likelyEmpty(long now) {
-        return emptySamples >= 8 && now - lastFlower <= 150_000_000L
-                && lastFlower - emptySince >= 600_000_000L;
+        // Both short dwells must independently show unloaded rollers to skip a volley.
+        return emptySamples >= (rapid ? 4 : 8) && now - lastFlower <= 150_000_000L
+                && lastFlower - emptySince >= (rapid ? 180_000_000L : 600_000_000L);
     }
     private long lightSince = -1, lastSample = -1;
     private int lightSamples;
@@ -308,7 +312,7 @@ public final class GardenTestSequence {
             case LEFT_SHOT_RETURN: return minimumTps + 40;
             case CROSS: return deployed ? minimumTps : 0;
             case FLOWER_IN:
-            case FLOWER_BACK: return minimumTps - 100;
+            case FLOWER_BACK: return rapid && !left ? minimumTps + 40 : minimumTps - 100;
             case FLOWER_COLLECT: return rapid && !left ? minimumTps + 40 : minimumTps - 100;
             case FLOWER_RETURN:
             case FLOWER_FINISH: return minimumTps + 40;
@@ -367,6 +371,20 @@ public final class GardenTestSequence {
     public static double flowerShotTps(double range, double x, double y) {
         double base = farTps(range, x, y);
         return base > 0 ? base + 20 : 0;
+    }
+
+    static final double PARK_X = 10.62, PARK_Y = 121.5;
+
+    public static double parkShotTps(double range, double x, double y) {
+        if (!(range >= 52 && range <= 60 && Math.hypot(x - PARK_X, y - PARK_Y) <= ARRIVAL_IN)) return 0;
+        return Math.round(ShotTable.TRIAL_UNALIGNED.ticksPerSecond(range)
+                + ShotTable.trialZoneAdjustment(true, x, y, false)) + 20;
+    }
+
+    public double tableShotTps(double range, double x, double y) {
+        double base = rapid && left && stage == Stage.FLOWER_SHOT ? parkShotTps(range, x, y)
+                : stage == Stage.FAR_SHOT ? gardenShotTps(range, x, y) : flowerShotTps(range, x, y);
+        return base;
     }
 
     // The final safety volley is time-limited even if recovery interrupts it.
@@ -428,7 +446,7 @@ public final class GardenTestSequence {
         if (open) feedNs += now - lastFeedUpdate;
         lastFeedUpdate = now;
         boolean reservePark = stage == Stage.FLOWER_SHOT
-                && now - started >= (left ? LEFT_FEED_LIMIT_NS : 26_500_000_000L);
+                && now - started >= (left ? PARKED_FEED_LIMIT_NS : 26_500_000_000L);
         boolean finalVolley = left && stage == Stage.FLOWER_SHOT;
         boolean finished = finalVolley
                 ? feedNs >= FINAL_BURST_NS || (firstFeedAt >= 0 && now - firstFeedAt >= FINAL_WINDOW_NS)
@@ -588,7 +606,11 @@ public final class GardenTestSequence {
             case LEFT_SHOT_RETURN:
                 if (!pathDone) break;
                 if (!atGoal) stop("missed flower staging point");
-                else if (stage == Stage.LEFT_SHOT_RETURN)
+                else if (stage == Stage.LEFT_SHOT_RETURN && rapid) {
+                    if (leftEmpty || now - started + aimDwellNs() >= PARKED_FEED_LIMIT_NS)
+                        stop("complete: red loading zone");
+                    else enter(Stage.FLOWER_SHOT, now);
+                } else if (stage == Stage.LEFT_SHOT_RETURN)
                     enter(leftEmpty || now - started + aimDwellNs() >= LEFT_FEED_LIMIT_NS ? Stage.PARK : Stage.FLOWER_SHOT, now);
                 else enter(Stage.FLOWER_IN, now);
                 break;
@@ -611,22 +633,15 @@ public final class GardenTestSequence {
             case FLOWER_COLLECT:
             case FLOWER_FINISH:
                 if (!atGoal) stop("lost flower alignment");
-                else if (stage == Stage.FLOWER_COLLECT && (elapsed >= (rapid && left ? .72 : .85)
-                        || (rapid && left && elapsed >= .55 && flowerLoaded(now)))) {
-                    if (rapid) {
-                        firstPassEmpty = likelyEmpty(now);
-                        if (!flowerLoaded(now)) enter(Stage.FLOWER_BACK, now);
-                        else enter(left ? Stage.EXIT_FLOWER : Stage.FLOWER_SHOT, now);
-                        break;
-                    }
-                    // The left pickup has a long trip back to the shot. Use one pass.
-                    if (left) {
+                else if (stage == Stage.FLOWER_COLLECT && elapsed >= (rapid ? .32 : .85)) {
+                    // Always reseat the loader once on both rapid pickups.
+                    if (!rapid && left) {
                         enter(Stage.EXIT_FLOWER, now);
                         break;
                     }
                     firstPassEmpty = likelyEmpty(now);
                     enter(Stage.FLOWER_BACK, now);
-                } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid && left ? .72 : .90)) {
+                } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid ? .40 : .90)) {
                     boolean empty = firstPassEmpty && likelyEmpty(now);
                     if (left) leftEmpty = empty;
                     if (left || empty) enter(Stage.EXIT_FLOWER, now);
@@ -634,7 +649,9 @@ public final class GardenTestSequence {
                 }
                 break;
             case FLOWER_CLEAR:
-                if (elapsed >= (rapid && left ? .10 : .18)) enter(left ? Stage.PARK : Stage.EXIT_FLOWER, now);
+                if (rapid && left) {
+                    if (elapsed >= .10) stop("complete: red loading zone");
+                } else if (elapsed >= .18) enter(left ? Stage.PARK : Stage.EXIT_FLOWER, now);
                 break;
             case EXIT_FLOWER:
                 if (atGoal) {

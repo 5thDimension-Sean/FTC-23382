@@ -76,6 +76,19 @@ public enum AutoPaths {
                 .heading(easedTurn(90, 180));
     }
 
+    // Keep the narrow side toward the partner through the loading-zone corridor.
+    Path nectarWideLeftApproach(Pose clear) {
+        return Paths.curve(clear, point(29, 118), point(30, 100), point(30, 70), point(30, 47), point(21, 47))
+                .heading(Interpolator.piecewise().until(.56, turn(90, 90)).until(1, easedTurn(90, 180)));
+    }
+
+    Path nectarParkShot(Pose clear) {
+        // Complete the turn before passing the near half (partner X <= 18, Y <= 107).
+        return Paths.curve(clear, point(29, 47), point(29, 62), point(31, 90), point(33, 123),
+                        point(32, 123), point(29, 122), point(GardenTestSequence.PARK_X, GardenTestSequence.PARK_Y))
+                .heading(Interpolator.piecewise().until(.44, easedTurn(180, 270)).until(1, turn(270, 270)));
+    }
+
     Path nectarLeftShot(Pose clear) {
         return Paths.curve(clear, point(34, 47), point(20, 96), point(37, 120))
                 .heading(easedTurn(180, 270));

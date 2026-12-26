@@ -1,5 +1,7 @@
 import org.firstinspires.ftc.teamcode.pedro.GardenTestSequence;
 import org.firstinspires.ftc.teamcode.pedro.GardenTestSequence.Stage;
+import org.firstinspires.ftc.teamcode.pedro.NectarControl;
+import org.firstinspires.ftc.teamcode.pedro.NectarAim;
 import static org.firstinspires.ftc.teamcode.pedro.GardenTestSequence.Stage.*;
 
 /** Simulation of the rapid auto. No FTC hardware or Android runtime needed. */
@@ -37,7 +39,7 @@ public class CheckNectarRapid {
                 check(s.loaderDown(), "loader up on entry");
                 double cap = s.flowerSpeed(now, 3.85, 0, 0);
                 if (elapsed == 10) {
-                    check(cap == (before == FLOWER_IN ? .60 : .50), "push");
+                    check(cap == .60, "push");
                     check(s.flowerSpeed(now, 3, .8, 0) == .20, "sideways push");
                 }
                 if (shortPush && (before == FLOWER_IN || empty)) {
@@ -57,7 +59,18 @@ public class CheckNectarRapid {
             boolean aligned = !s.rapidTransfer() || elapsed < 900 || elapsed >= 1100;
             boolean wasOpen = s.open();
             double measured = before == PRELOAD ? 1420 : elapsed == 750 ? 1100 : 1440;
-            s.update(now, true, aligned, 1460, measured, arrived, atGoal);
+            double target = 1460;
+            if (before == FLOWER_SHOT && s.leftFlower()) {
+                target = s.tableShotTps(56.55, 10.62, 121.5);
+                check(target > 1400 && s.tableShotTps(34, 37, 120) == 0, "park range");
+                if (elapsed != 750) measured = target - 20;
+            } else if (before == FAR_SHOT || before == FLOWER_SHOT) {
+                double x = before == FAR_SHOT || s.leftFlower() ? 37 : 44;
+                double y = x == 37 ? 120.25 : 128;
+                target = s.tableShotTps(34, x, y);
+                if (elapsed != 750) measured = target - 20;
+            }
+            s.update(now, true, aligned, target, measured, arrived, atGoal);
             if (lateExit) check(s.stage() == LEFT_APPROACH, "skipped left flower at 20.53 s");
             if (s.open()) {
                 check(s.shooting() && aligned && measured > 1100, "unsafe open");
@@ -82,7 +95,7 @@ public class CheckNectarRapid {
             }
         }
         check(s.reason().contains("complete"), "failed at " + s.stage() + " " + s.reason());
-        check(flowers == 2 && backs == (retry || shortPush ? 2 : 0), "flower retries " + backs);
+        check(flowers == 2 && backs == 2, "flower retries " + backs);
         check(volleys == (empty ? 2 : 4), "volleys " + volleys);
     }
 
@@ -94,23 +107,54 @@ public class CheckNectarRapid {
                 Stage before = s.stage();
                 if (before == CROSS) s.crossingPosition(70, 7, 120.25);
                 if (before == FLOWER_COLLECT) s.observe(ms * MS, 1.5, 1.5, 1600, 1600);
-                if (before == LEFT_SHOT_RETURN) ms = interrupted ? 24500 : 26800;
+                if (before == LEFT_SHOT_RETURN) ms = interrupted ? 24500 : 28300;
                 boolean aim = !interrupted || firstOpen < 0 || ms - firstOpen < 300;
                 s.update(ms * MS, true, aim, 1460, before == PRELOAD ? 1420 : 1440, true, true);
                 if (s.leftFlower() && s.open() && firstOpen < 0) firstOpen = ms;
                 if (!aim) check(!s.open(), "lost aim with blocker open");
                 if (s.leftFlower() && s.stage() == FLOWER_CLEAR && closed < 0) {
                     closed = ms;
-                    check(firstOpen >= 0 && (interrupted ? closed - firstOpen == 1650 : ms == 27650),
+                    check(firstOpen >= 0 && (interrupted ? closed - firstOpen == 1650 : ms == 29250),
                             "final volley exceeded park budget");
                 }
-                if (s.stage() == PARK) check(!s.open() && ms - closed == 100, "delayed park");
+                check(s.stage() != PARK, "second drive after park");
+                if (s.stage() == STOPPED) check(!s.open() && ms - closed == 100, "delayed finish");
             }
             check(closed > 0 && s.reason().contains("complete"), "no final park");
         }
     }
 
+    private static void checkRecovery() {
+        NectarControl c = new NectarControl();
+        check(!c.waitForDrivePose(0, true, false, 30, 70, 0), "healthy drive");
+        check(c.waitForDrivePose(20*MS, false, false, 0, 0, 0), "bad read");
+        check(c.waitForDrivePose(40*MS, true, false, 0, 0, 0), "reset origin");
+        check(c.waitForDrivePose(60*MS, true, false, 80, 90, 0), "pose jump");
+        for (int i = 1; i <= 3; i++)
+            check(c.waitForDrivePose((60+20*i)*MS, true, false, 30, 71+i, 0) == (i < 3), "moving recovery");
+        check(c.waitForDrivePose(140*MS, false, false, 0, 0, 0), "second fault");
+        for (int i = 0; i < 8; i++)
+            check(c.waitForDrivePose((440+i*20)*MS, true, false, 30, 74, 0), "long fault needs rest");
+
+        NectarAim a = new NectarAim();
+        check(!a.canSampleRapid(true, true, 5, 0), "early aim");
+        check(a.canSampleRapid(true, true, 5, 450*MS), "settling");
+        for (int i = 1; i <= 3; i++) a.observe(i, 0, (450+i*20)*MS);
+        check(a.settled(510*MS), "verified");
+        check(!a.canSampleRapid(true, false, 5, 520*MS) && !a.settled(520*MS), "lost tag");
+        check(a.canSampleRapid(true, true, 5, 540*MS), "unnecessary second servo dwell");
+        for (int i = 1; i <= 3; i++) {
+            a.observe(i+3, 0, (540+i*20)*MS);
+            check(a.settled((540+i*20)*MS) == (i == 3), "need three new frames");
+        }
+        check(!a.canSampleRapid(true, true, 8, 620*MS), "turret moved");
+    }
+
     public static void main(String[] args) {
+        checkRecovery();
+        check(GardenTestSequence.parkShotTps(56.55, 10.62, 121.5) > 1400, "park speed");
+        check(GardenTestSequence.parkShotTps(56.55, 37, 120) == 0, "wrong position");
+        check(GardenTestSequence.parkShotTps(34, 10.62, 121.5) == 0, "wrong range");
         checkFinalPark();
         run(false, false, false);
         run(true, false, false);

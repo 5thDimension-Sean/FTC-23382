@@ -48,6 +48,16 @@ public final class NectarAim {
         return Math.toDegrees(Math.IEEEremainder(Math.atan2(left, forward) - offset, 2*Math.PI));
     }
 
+    // Losing a tag invalidates image evidence. Only motion restarts servo settling.
+    public boolean canSampleRapid(boolean still, boolean upright, double angle, long now) {
+        boolean settled = canSample(still, angle, now);
+        if (!upright) {
+            samples = 0;
+            verifiedAt = -1;
+        }
+        return upright && settled;
+    }
+
     public boolean canSample(boolean valid, double angle, long now) {
         if (!valid || !Double.isFinite(angle) || stableSince < 0 || Math.abs(command - angle) > 1) {
             stableSince = valid && Double.isFinite(angle) ? now : -1;
