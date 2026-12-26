@@ -69,6 +69,8 @@ public final class FlowerCamera {
         return right;
     }
 
+    public boolean available() { return worker != null; }
+    public int confirmedCenter() { return align.confirmedCenter(System.nanoTime()); }
     public String status() { return status; }
 
     public void stop() {

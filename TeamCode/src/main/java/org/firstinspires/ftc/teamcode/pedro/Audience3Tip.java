@@ -49,6 +49,7 @@ public abstract class Audience3Tip extends OpMode {
     private final AimField aimField = new AimField();
     private final nectarSensors balls = new nectarSensors();
     private final HiveAutoShot shooter = new HiveAutoShot();
+    private final AutoFlowerAlign flowerAlign = new AutoFlowerAlign();
     private final PairBlocker cadence = PairBlocker.autonomous(PairBlocker.Mode.AUTO);
     private final PollenSequence stack = new PollenSequence();
     private Follower drive;
@@ -77,6 +78,7 @@ public abstract class Audience3Tip extends OpMode {
     }
 
     @Override public void init_loop() {
+        flowerAlign.preview(this);
         drive.localizer.update();
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         // Pinpoint may still be recalibrating. Use the known start placement
@@ -114,6 +116,7 @@ public abstract class Audience3Tip extends OpMode {
         feeding = false;
         shooter.close(System.nanoTime());
         step = next;
+        if (step == TOP_APPROACH || step == LEFT_APPROACH) flowerAlign.beginApproach();
         began = t;
         arrived = -1;
         raisedAt = -1;
@@ -204,10 +207,15 @@ public abstract class Audience3Tip extends OpMode {
             }
             // Only bypass the left cycle from the shared shot/park origin.
             boolean skip = step == CENTER_RETURN && STOP_AT-t < LEFT_CYCLE+PARK_RESERVE;
+            if (approach && flowerAlign.waiting(this, drive, goal, p, settled, now)) {
+                mechanisms(p, v, now, false);
+                return;
+            }
             if ((skip || step == FINAL_RETURN || approach) && !settled) {
                 finish("unsafe departure");
                 return;
             }
+            if (approach) paths[step] = flowerAlign.pickup(paths[step], p);
             begin(skip ? PARK : step+1, t);
             return;
         }
@@ -305,6 +313,7 @@ public abstract class Audience3Tip extends OpMode {
     private void finish(String reason) {
         if (done) return;
         done = true;
+        flowerAlign.stop();
         if (drive != null) {
             drive.stop();
             drive.drivetrain.stop(true);

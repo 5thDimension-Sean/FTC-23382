@@ -1,5 +1,7 @@
 import org.firstinspires.ftc.teamcode.pedro.PairBlocker;
 import org.firstinspires.ftc.teamcode.pedro.FlowerAlign;
+import org.firstinspires.ftc.teamcode.pedro.FlowerApproach;
+import org.firstinspires.ftc.teamcode.pedro.FlowerApproach.Action;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.HiveTarget;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.HiveTarget.Row;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.TurretTravel;
@@ -342,7 +344,41 @@ public class CheckShots {
         many.add(1, 260, 100, 8, 80);
         a.observe(many, 720*ms);
         if (a.strafeRight(720*ms) != 0) throw new AssertionError("Ambiguous posts");
-        System.out.println("Flower centering, direction, limit, missing and stale targets passed");
+        FlowerAlign.Frame clipped = new FlowerAlign.Frame();
+        clipped.add(1, 232, 8, 44, 16);
+        clipped.add(1, 122, 7, 40, 14);
+        a.observe(clipped, 800*ms);
+        if (a.confirmedCenter(800*ms) >= 0) throw new AssertionError("Unconfirmed clipped posts");
+        a.observe(clipped, 880*ms);
+        if (a.confirmedCenter(880*ms) != 177 || a.strafeRight(880*ms) <= 0)
+            throw new AssertionError("Low mount midpoint");
+        if (a.confirmedCenter(1081*ms) >= 0) throw new AssertionError("Expired midpoint");
+        for (int[] pair : new int[][]{{110,100,210,100}, {110,8,130,8}, {110,8,310,8}}) {
+            FlowerAlign.Frame noise = new FlowerAlign.Frame();
+            noise.add(1, pair[0], pair[1], 40, 16);
+            noise.add(1, pair[2], pair[3], 40, 16);
+            a.reset();
+            a.observe(noise, 0);
+            a.observe(noise, 80*ms);
+            if (a.confirmedCenter(80*ms) >= 0) throw new AssertionError("Invalid clipped pair");
+        }
+        FlowerApproach auto = new FlowerApproach();
+        if (auto.update(0, true, 0, -1) != Action.WAIT
+                || auto.update(80*ms, true, 0, 177) != Action.NUDGE
+                || auto.offset() != .45 || auto.update(160*ms, false, .3, 160) != Action.WAIT
+                || auto.update(320*ms, true, .4, 164) != Action.LOCK || auto.offset() != .4)
+            throw new AssertionError("Flower lock");
+        auto.reset();
+        if (auto.update(0, true, -.5, 110) != Action.NUDGE || auto.offset() != -.65
+                || auto.update(500*ms, true, -.6, -1) != Action.RESTORE || auto.offset() != 0
+                || auto.update(520*ms, false, -.3, 165) != Action.WAIT
+                || auto.update(640*ms, true, 0, 165) != Action.PLANNED)
+            throw new AssertionError("Flower timeout after correction");
+        auto.reset();
+        if (auto.update(0, true, 0, -1) != Action.WAIT
+                || auto.update(500*ms, true, 0, -1) != Action.PLANNED)
+            throw new AssertionError("No green fallback");
+        System.out.println("Flower centering, clipped posts, stale targets, auto lock and fallback passed");
     }
 
     public static void main(String[] args) {

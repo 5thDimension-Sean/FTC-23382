@@ -50,6 +50,7 @@ public abstract class RedNectarAuto extends OpMode {
     private boolean initialized, stopped;
     private double target;
     private final NectarAim tableAim = new NectarAim();
+    private final AutoFlowerAlign flowerAlign = new AutoFlowerAlign();
     private boolean wasReady, testingLoader;
     private double topCorrection;
     private double preaimAngle = Double.NaN;
@@ -99,6 +100,7 @@ public abstract class RedNectarAuto extends OpMode {
     }
 
     @Override public void init_loop() {
+        flowerAlign.preview(this);
         if (!rapid && gamepad1.aWasPressed()) retryEnabled = !retryEnabled;
         int step = (gamepad1.dpadUpWasPressed() ? 1 : 0) - (gamepad1.dpadDownWasPressed() ? 1 : 0);
         preloadTrimTps = Math.max(-100, Math.min(0, preloadTrimTps + 20 * step));
@@ -425,6 +427,11 @@ public abstract class RedNectarAuto extends OpMode {
                         before, miss, turn, test.correcting(), atGoal);
             }
         }
+        if ((before == Stage.SQUARE_UP || before == Stage.LEFT_APPROACH)
+                && ready && test.stage() == before
+                && flowerAlign.waiting(this, drive, path.endPose(), pose, done && atGoal, sampleTime)) {
+            done = false;
+        }
         test.update(sampleTime, ready, aligned, target, speed, done, atGoal);
         Stage stage = test.stage();
         if (rapid && (stage != before || wasOpen != test.open()))
@@ -445,6 +452,11 @@ public abstract class RedNectarAuto extends OpMode {
                     stage, matchLoader.position(), matchLoader.port(), matchLoader.pwmEnabled(), pose);
         }
         if (stage != before) {
+            if (stage == Stage.SQUARE_UP || stage == Stage.LEFT_APPROACH) flowerAlign.beginApproach();
+            if (stage == Stage.FLOWER_IN) {
+                if (test.leftFlower()) leftIntake = flowerAlign.pickup(leftIntake, pose);
+                else flower = flowerAlign.pickup(flower, pose);
+            }
             if (rapid && stage == Stage.FAR_CLEAR) topCorrection = tableAim.trim() - GARDEN_AIM_DEG;
             if (rapid && stage == Stage.SQUARE_UP) {
                 gun.aimAtPointFromPivot(Constants.turretPivot(flower.endPose()),
@@ -565,6 +577,7 @@ public abstract class RedNectarAuto extends OpMode {
     private void stopOutputs() {
         if (stopped) return;
         stopped = true;
+        flowerAlign.stop();
         if (drive != null) {
             drive.stop();
             drive.drivetrain.stop(true);
