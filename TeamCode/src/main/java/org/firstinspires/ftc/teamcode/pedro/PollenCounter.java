@@ -2,12 +2,12 @@ package org.firstinspires.ftc.teamcode.pedro;
 
 /** Tracks yellow events and sustained occupancy at the third ramp position. */
 public final class PollenCounter {
-    public enum Reading { UNKNOWN, CLEAR, OTHER, YELLOW }
+    public enum Reading { UNKNOWN, CLEAR, OTHER, YELLOW, BLOCKED }
     private static final long CLEAR_MS = 80;
     private static final long MATCH_MS = 1500;
     private static final long FULL_MS = 500;
-    private long yellowSince = -1, lastSample = -1;
-    private long clearSince = -1, firstYellow = -1, lastSeen = -1;
+    private long occupiedSince = -1, lastSample = -1;
+    private long clearSince = -1, firstOccupied = -1, lastSeen = -1;
     private boolean armed;
     private int arrivals, withSightings;
 
@@ -25,19 +25,28 @@ public final class PollenCounter {
                 ? Reading.YELLOW : Reading.OTHER;
     }
 
+    // Either polarity is possible. Reject weak calibration and ambiguous midpoints.
+    public static Reading laser(double volts, double empty, double blocked) {
+        if (!Double.isFinite(volts) || !Double.isFinite(empty) || !Double.isFinite(blocked)
+                || Math.abs(blocked - empty) < 0.1) return Reading.UNKNOWN;
+        double fraction = (volts - empty) / (blocked - empty);
+        return fraction >= 0.6 ? Reading.BLOCKED : fraction <= 0.4 ? Reading.CLEAR : Reading.UNKNOWN;
+    }
+
     public void floor(int visible, long ms) {
         if (visible > 0) lastSeen = ms;
     }
 
     public void ramp(Reading reading, long ms) {
         if (lastSample >= 0 && ms - lastSample > 150) {
-            yellowSince = clearSince = -1;
+            occupiedSince = clearSince = -1;
         }
         lastSample = ms;
-        if (reading == Reading.YELLOW) {
-            if (yellowSince < 0) yellowSince = ms;
+        boolean occupied = reading == Reading.YELLOW || reading == Reading.BLOCKED;
+        if (occupied) {
+            if (occupiedSince < 0) occupiedSince = ms;
         } else {
-            yellowSince = -1;
+            occupiedSince = -1;
         }
         if (reading == Reading.CLEAR) {
             if (clearSince < 0) clearSince = ms;
@@ -45,22 +54,22 @@ public final class PollenCounter {
         } else {
             clearSince = -1;
         }
-        if (!armed || reading != Reading.YELLOW) {
-            firstYellow = -1;
+        if (!armed || !occupied) {
+            firstOccupied = -1;
             return;
         }
-        if (firstYellow < 0 || ms - firstYellow > 100) {
-            firstYellow = ms;
+        if (firstOccupied < 0 || ms - firstOccupied > 100) {
+            firstOccupied = ms;
             return;
         }
         arrivals++;
         if (lastSeen >= 0 && ms >= lastSeen && ms - lastSeen <= MATCH_MS) withSightings++;
         armed = false;
-        firstYellow = -1;
+        firstOccupied = -1;
     }
 
     public boolean likelyFull() {
-        return yellowSince >= 0 && lastSample - yellowSince >= FULL_MS;
+        return occupiedSince >= 0 && lastSample - occupiedSince >= FULL_MS;
     }
 
     public boolean armed() { return armed; }

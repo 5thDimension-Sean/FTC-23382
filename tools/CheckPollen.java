@@ -52,6 +52,16 @@ public final class CheckPollen {
         p.ramp(YELLOW, 3550);
         p.ramp(YELLOW, 4200);
         check(!p.likelyFull(), "sampling gap");
+        check(PollenCounter.laser(0, 0, 3) == CLEAR, "low empty");
+        check(PollenCounter.laser(3, 0, 3) == BLOCKED, "high blocked");
+        check(PollenCounter.laser(0, 3, 0) == BLOCKED, "low blocked");
+        check(PollenCounter.laser(1, 1, 1.02) == UNKNOWN, "weak separation");
+        check(PollenCounter.laser(1, Double.NaN, 2) == UNKNOWN, "uncalibrated");
+        check(PollenCounter.laser(1, 0, 2) == UNKNOWN, "ambiguous");
+        for (int t = 4300; t <= 4900; t += 50) p.ramp(BLOCKED, t);
+        check(p.likelyFull(), "sustained laser");
+        p.ramp(CLEAR, 4950);
+        check(!p.likelyFull(), "laser cleared");
         System.out.println("Pollen checks passed");
     }
 }
