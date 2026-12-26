@@ -76,6 +76,8 @@ public class CheckNectarRapid {
                 check(s.shooting() && aligned && measured > 1100, "unsafe open");
                 if (before == PRELOAD) {
                     check(!s.rapidTransfer(), "rapid preload");
+                    if (s.pulses() == 0) check(s.wheelCommand(1540, 1400) == 1520, "first preload trim");
+                    if (s.pulses() == 1) check(s.wheelCommand(1540, 1400) == 1540, "second preload trim");
                     if (!wasOpen && ++openings == 3)
                         check(secondClosed >= 0 && ms - secondClosed >= 300, "missing pair recovery");
                 } else {
@@ -99,6 +101,25 @@ public class CheckNectarRapid {
         check(volleys == (empty ? 2 : 4), "volleys " + volleys);
     }
 
+    private static void checkParkDip() {
+        GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
+        for (int ms = 0; ms < 29000; ms += 10) {
+            if (s.stage() == CROSS) s.crossingPosition(70, 7, 120.25);
+            s.update(ms*MS, true, true, 1491, s.stage() == PRELOAD ? 1400 : 1480, true, true);
+            if (!s.leftFlower() || !s.open()) continue;
+            s.update((ms+100)*MS, true, true, 1491, 1440, false, true);
+            check(s.open(), "ordinary speed ripple");
+            s.update((ms+200)*MS, true, true, 1491, 1380, false, true);
+            check(!s.open() && s.wheelCommand(1491, 1380) > 1491, "park dip");
+            s.update((ms+500)*MS, true, true, 1491, 1460, false, true);
+            check(!s.open(), "premature park feed");
+            s.update((ms+900)*MS, true, true, 1491, 1480, false, true);
+            check(s.open(), "no park recovery");
+            return;
+        }
+        throw new AssertionError("no park shot");
+    }
+
     private static void checkFinalPark() {
         for (boolean interrupted : new boolean[]{false, true}) {
             GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
@@ -114,7 +135,7 @@ public class CheckNectarRapid {
                 if (!aim) check(!s.open(), "lost aim with blocker open");
                 if (s.leftFlower() && s.stage() == FLOWER_CLEAR && closed < 0) {
                     closed = ms;
-                    check(firstOpen >= 0 && (interrupted ? closed - firstOpen == 1650 : ms == 29250),
+                    check(firstOpen >= 0 && (interrupted ? closed - firstOpen == 2500 : ms == 29250),
                             "final volley exceeded park budget");
                 }
                 check(s.stage() != PARK, "second drive after park");
@@ -226,6 +247,7 @@ public class CheckNectarRapid {
         check(GardenTestSequence.parkShotTps(56.55, 10.62, 121.5) > 1400, "park speed");
         check(GardenTestSequence.parkShotTps(56.55, 37, 120) == 0, "wrong position");
         check(GardenTestSequence.parkShotTps(34, 10.62, 121.5) == 0, "wrong range");
+        checkParkDip();
         checkFinalPark();
         run(false, false, false);
         run(true, false, false);

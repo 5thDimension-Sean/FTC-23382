@@ -217,6 +217,10 @@ public final class GardenTestSequence {
     public double wheelCommand(double target, double speed) {
         if (!Double.isFinite(target) || target <= 0) return 0;
         if (rapidTransfer()) return rapidCommand;
+        // Retain full spin-up and paired timing. Ease the command only while
+        // the first preload passes the blocker, without lowering readiness.
+        if (rapid && stage == Stage.PRELOAD && pulses == 0 && open)
+            return Math.max(feedFloor(), target - 20);
         if (lastPair() && (speed >= feedFloor() || open || pulses == 4)) return feedFloor();
         if (!open && speed > ceiling(target)
                 && (stage == Stage.PRELOAD || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT))
@@ -418,7 +422,7 @@ public final class GardenTestSequence {
 
     // The final safety volley is time-limited even if recovery interrupts it.
     private static final long FINAL_BURST_NS = 1_300_000_000L;
-    private static final long FINAL_WINDOW_NS = 1_650_000_000L;
+    private static final long FINAL_WINDOW_NS = 2_500_000_000L;
     private long firstFeedAt = -1;
 
     private long aimDwellNs() {
@@ -504,18 +508,22 @@ public final class GardenTestSequence {
         rapidTarget = readiness.burstTarget(target, measured);
         // Keep the entry ceiling throughout garden feed, even after a load dip.
         boolean overspeed = stage == Stage.FAR_SHOT && measured > rapidTarget + 20;
-        permitted &= !overspeed;
+        // The longer parked shot fell short when the next ball followed
+        // through a deep load dip. Requalify speed before feeding again.
+        boolean parkDip = finalVolley && open && rapidTarget - measured >= 50;
+        permitted &= !overspeed && !parkDip;
         open = readiness.rapidDriverFeed(true, permitted, rapidTarget, measured, now, false);
         if (open && firstFeedAt < 0) firstFeedAt = now;
         rapidCommand = readiness.driverCommand(rapidTarget, measured, now);
         if (stage == Stage.FAR_SHOT) rapidCommand = gardenCommand(rapidTarget, measured, rapidCommand);
-        // The top flower took 1.34 s to recover. Give the closed wheel a
-        // head start after a dip, tapering before it reaches the feed window.
-        if (stage == Stage.FLOWER_SHOT && !left && !open && rapidTarget > 0 && measured > 0) {
+        // Both flower shots took over a second to recover. Taper this
+        // closed-blocker boost before reaching the feed window.
+        if (stage == Stage.FLOWER_SHOT && !open && rapidTarget > 0 && measured > 0) {
             double extra = Math.min(45, Math.max(0, rapidTarget - measured - 20));
             if (extra > 0) rapidCommand = Math.max(rapidCommand, rapidTarget + extra);
         }
-        status = !valid ? "waiting for pose and aim" : overspeed ? "garden overspeed" : !permitted ? "settling aim"
+        status = !valid ? "waiting for pose and aim" : overspeed ? "garden overspeed"
+                : parkDip ? "park wheel dip" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";
     }
 
