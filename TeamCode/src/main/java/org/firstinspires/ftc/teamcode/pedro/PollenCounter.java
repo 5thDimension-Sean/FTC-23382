@@ -13,7 +13,9 @@ public final class PollenCounter {
     private long clearSince = -1, firstOccupied = -1, lastSeen = -1;
     private boolean armed;
     private int arrivals, withSightings, estimate, firstDirection;
-    private int firstWindows, fourthWindows;
+    private int firstWindows, fourthWindows, stackWindows;
+    private long firstPickupMs = -1;
+    private boolean rollingStack;
     private double stackAmps, stackSpeed;
     private long ignoreBeamUntil = -1;
     private boolean fromLoad;
@@ -52,6 +54,8 @@ public final class PollenCounter {
         // Outtake is an explicit inventory reset, even if no ball crosses D0.
         if (direction < 0) {
             resetLoad();
+            rollingStack = false;
+            firstPickupMs = -1;
             ignoreBeamUntil = -1;
             fromLoad = false;
             estimate = arrivals = withSightings = 0;
@@ -106,8 +110,12 @@ public final class PollenCounter {
         }
         // Consume each obstruction once, including idle events. A held ball
         // must not become a new pickup when the intake is switched on.
-        if (direction > 0 && direction == firstDirection && estimate < 4 && firstOccupied >= ignoreBeamUntil) {
+        // Once rapid pickups compress together, the same balls can repeatedly
+        // clear and re-block D0. Keep logging those events without adding balls.
+        if (direction > 0 && direction == firstDirection && estimate < 4 && !rollingStack
+                && firstOccupied >= ignoreBeamUntil) {
             estimate++;
+            if (estimate == 1) firstPickupMs = ms;
             fromLoad = false;
             resetLoad();
         }
@@ -119,25 +127,43 @@ public final class PollenCounter {
     }
 
     private void resetLoad() {
-        firstWindows = fourthWindows = 0;
+        firstWindows = fourthWindows = stackWindows = 0;
         stackAmps = stackSpeed = 0;
     }
 
     /** Call after ramp(). Use distinct 300 ms windows, never repeated samples of one window. */
     public void observeCompression(IntakeCompression load, Reading reading) {
+        if (estimate == 3 && firstPickupMs >= 0 && lastSample - firstPickupMs < 1000) {
+            rollingStack = true;
+        }
         if (reading == Reading.UNKNOWN || !load.detected()) {
             resetLoad();
             return;
         }
         if (reading != Reading.CLEAR) firstWindows = 0;
         if (!load.newWindow()) return;
+        // Rapid entry may give just one continuous obstruction for three balls.
+        // Require two consecutive loaded windows after half a second on D0.
+        if ((estimate == 1 || estimate == 2) && sustainedOccupancy()
+                && load.amps() >= 3.6 && load.speed() <= 1180) {
+            if (++stackWindows >= 2) {
+                rollingStack = true;
+                estimate = 3;
+                fromLoad = true;
+                stackAmps = load.amps();
+                stackSpeed = load.speed();
+            }
+            return;
+        }
+        stackWindows = 0;
         if (estimate == 0 && armed && reading == Reading.CLEAR) {
             if (++firstWindows >= 3) {
                 estimate = 1;
+                firstPickupMs = lastSample;
                 fromLoad = true;
                 ignoreBeamUntil = lastSample + 500; // Suppress a late crossing by the same ball.
             }
-        } else if (estimate == 3 && reading == Reading.BLOCKED && sustainedOccupancy()) {
+        } else if (estimate == 3 && (rollingStack || sustainedOccupancy())) {
             // A fixed current threshold cannot distinguish three from four.
             // Learn the compressed three-ball stack, then require a second load step.
             if (load.amps() >= 3.5 && load.amps() < 4.5 && load.speed() >= 1100) {

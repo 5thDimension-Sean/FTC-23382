@@ -145,6 +145,29 @@ public final class CheckPollen {
         check(missed.estimate() == 4 && missed.fromLoad(), "fourth with blocked beam");
         missed.ramp(BLOCKED, 6000, -1);
         check(missed.estimate() == 0 && !missed.fromLoad(), "reset inferred count");
+        for (boolean separate : new boolean[]{false, true}) {
+            PollenCounter rolling = new PollenCounter();
+            IntakeCompression motor = new IntakeCompression();
+            for (int ms = 0; ms < 6000; ms += 20) {
+                boolean gap = separate && ((ms >= 280 && ms < 420) || (ms >= 540 && ms < 680));
+                boolean shifting = ms >= 2000 && ms % 500 < 180;
+                PollenCounter.Reading beam = ms < 140 || gap || shifting ? CLEAR : BLOCKED;
+                boolean fourth = ms >= 4800;
+                int speed = fourth ? 1030 : 1130;
+                rolling.ramp(beam, ms, 1, true, true);
+                motor.update(ms, true, 1400, speed, speed, fourth ? 4.9 : 3.9, 0);
+                rolling.observeCompression(motor, beam);
+                if (ms >= 1800 && ms < 4800) check(rolling.estimate() == 3, "rolling stack");
+            }
+            check(rolling.arrivals() > 4, "repeated beam crossings");
+            check(rolling.estimate() == 4 && rolling.fromLoad(), "fourth after rolling");
+            rolling.ramp(CLEAR, 6100, -1);
+            rolling.ramp(CLEAR, 6200, 1);
+            rolling.ramp(CLEAR, 6300, 1);
+            rolling.ramp(BLOCKED, 6320, 1);
+            rolling.ramp(BLOCKED, 6340, 1);
+            check(rolling.estimate() == 1, "outtake clears rolling stack");
+        }
         System.out.println("Pollen checks passed");
     }
 }
