@@ -25,6 +25,31 @@ public final class GardenTestSequence {
     private boolean retried;
     private final boolean twoTip;
     private final boolean rapid;
+    private boolean parkForTip;
+    private int tiltFrames;
+    private long tiltStart, lastTilt;
+    private double tiltFrame;
+
+    public boolean parkingForTip() { return parkForTip; }
+
+    // The normal inverted-tag test starts above 100 degrees. Look for sustained
+    // rotation earlier, while the scoring row is still in view. Never infer a tip
+    // from occlusion by a ball, the opposite row alone, or a repeated image.
+    public void observeTableTilt(long now, double frame, double roll) {
+        if (!rapid || left || parkForTip) return;
+        if (!(frame > 0 && Double.isFinite(frame) && roll >= 60 && roll <= 180)) {
+            tiltFrames = 0;
+            return;
+        }
+        if (frame <= tiltFrame) return;
+        tiltFrame = frame;
+        if (tiltFrames == 0 || now - lastTilt > 100_000_000L || now < lastTilt) {
+            tiltStart = now;
+            tiltFrames = 0;
+        }
+        lastTilt = now;
+        if (++tiltFrames >= 3 && now - tiltStart >= 60_000_000L) parkForTip = true;
+    }
     private FlywheelReadiness readiness;
     private long feedNs, lastFeedUpdate;
     private double rapidCommand, rapidTarget;
@@ -89,6 +114,9 @@ public final class GardenTestSequence {
         // both pickup dwells and the final aim check, but not the reverse path.
         boolean flower = stage == Stage.FLOWER_IN || stage == Stage.FLOWER_COLLECT
                 || stage == Stage.FLOWER_RETURN || stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT;
+        // Staging is followed by a separate lateral check before contact.
+        if (rapid && (stage == Stage.SQUARE_UP || stage == Stage.LEFT_APPROACH))
+            return distance <= 1.0 && Math.abs(headingDeg) <= 4;
         double tolerance = (stage == Stage.SQUARE_UP || stage == Stage.LEFT_APPROACH) ? .75
                 : crossing ? 2.0 : flower ? 2.5 : ARRIVAL_IN;
         return distance <= tolerance && Math.abs(headingDeg) <= 4;
@@ -310,7 +338,8 @@ public final class GardenTestSequence {
     public double preSpinTps() {
         switch (stage) {
             case LEFT_SHOT_RETURN: return minimumTps + 40;
-            case CROSS: return deployed ? minimumTps : 0;
+            case CROSS: return rapid || deployed ? minimumTps : 0;
+            case SQUARE_UP: return rapid ? minimumTps : 0;
             case FLOWER_IN:
             case FLOWER_BACK: return rapid && !left ? minimumTps + 40 : minimumTps - 100;
             case FLOWER_COLLECT: return rapid && !left ? minimumTps + 40 : minimumTps - 100;
@@ -459,7 +488,7 @@ public final class GardenTestSequence {
         boolean finished = finalVolley
                 ? feedNs >= FINAL_BURST_NS || (firstFeedAt >= 0 && now - firstFeedAt >= FINAL_WINDOW_NS)
                 : feedNs >= RAPID_FEED_NS;
-        if (finished || reservePark) {
+        if (finished || reservePark || parkForTip) {
             open = false;
             if (!localized || !atGoal) return;
             enter(stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.FLOWER_CLEAR, now);
@@ -480,6 +509,12 @@ public final class GardenTestSequence {
         if (open && firstFeedAt < 0) firstFeedAt = now;
         rapidCommand = readiness.driverCommand(rapidTarget, measured, now);
         if (stage == Stage.FAR_SHOT) rapidCommand = gardenCommand(rapidTarget, measured, rapidCommand);
+        // The top flower took 1.34 s to recover. Give the closed wheel a
+        // head start after a dip, tapering before it reaches the feed window.
+        if (stage == Stage.FLOWER_SHOT && !left && !open && rapidTarget > 0 && measured > 0) {
+            double extra = Math.min(45, Math.max(0, rapidTarget - measured - 20));
+            if (extra > 0) rapidCommand = Math.max(rapidCommand, rapidTarget + extra);
+        }
         status = !valid ? "waiting for pose and aim" : overspeed ? "garden overspeed" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";
     }
@@ -611,7 +646,8 @@ public final class GardenTestSequence {
                 break;
             case FAR_CLEAR:
                 if (!atGoal) stop("lost flower approach");
-                else if (elapsed >= .18) enter(twoTip ? Stage.SQUARE_UP : Stage.FLOWER_IN, now);
+                else if (elapsed >= .18) enter(parkForTip ? Stage.PARK
+                        : twoTip ? Stage.SQUARE_UP : Stage.FLOWER_IN, now);
                 break;
             case SQUARE_UP:
             case LEFT_APPROACH:
@@ -645,7 +681,7 @@ public final class GardenTestSequence {
             case FLOWER_COLLECT:
             case FLOWER_FINISH:
                 if (!atGoal) stop("lost flower alignment");
-                else if (stage == Stage.FLOWER_COLLECT && elapsed >= (rapid ? .32 : .85)) {
+                else if (stage == Stage.FLOWER_COLLECT && elapsed >= (rapid ? .26 : .85)) {
                     // Always reseat the loader once on both rapid pickups.
                     if (!rapid && left) {
                         enter(Stage.EXIT_FLOWER, now);
@@ -653,10 +689,10 @@ public final class GardenTestSequence {
                     }
                     firstPassEmpty = likelyEmpty(now);
                     enter(Stage.FLOWER_BACK, now);
-                } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid ? .40 : .90)) {
+                } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid ? .28 : .90)) {
                     boolean empty = firstPassEmpty && likelyEmpty(now);
                     if (left) leftEmpty = empty;
-                    if (left || empty) enter(Stage.EXIT_FLOWER, now);
+                    if (left || empty || parkForTip) enter(Stage.EXIT_FLOWER, now);
                     else enter(Stage.FLOWER_SHOT, now);
                 }
                 break;
@@ -668,6 +704,7 @@ public final class GardenTestSequence {
             case EXIT_FLOWER:
                 if (atGoal) {
                     if (left) enter(Stage.LEFT_SHOT_RETURN, now);
+                    else if (parkForTip) enter(Stage.PARK, now);
                     else if (twoTip && (rapid || now - started <= LEFT_START_LIMIT_NS)) enter(Stage.LEFT_APPROACH, now);
                     else enter(Stage.PARK, now);
                 }

@@ -82,6 +82,13 @@ public enum AutoPaths {
                 .heading(Interpolator.piecewise().until(.56, turn(90, 90)).until(1, easedTurn(90, 180)));
     }
 
+    // From either top shooting position, stay above the partner as we strafe.
+    // At 90 degrees the long rear overhang faces the occupied half.
+    Path nectarDirectPark(Pose clear) {
+        return Paths.curve(clear, point(34, 126), point(25, 126), point(GardenTestSequence.PARK_X, 125))
+                .constant(angle(90));
+    }
+
     Path nectarParkShot(Pose clear) {
         // Complete the turn before passing the near half (partner X <= 18, Y <= 107).
         return Paths.curve(clear, point(29, 47), point(29, 62), point(31, 90), point(33, 123),

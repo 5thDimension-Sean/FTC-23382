@@ -124,6 +124,47 @@ public class CheckNectarRapid {
         }
     }
 
+    private static void checkTip(Stage detect) {
+        GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
+        boolean parked = false, cleared = false;
+        int frames = 0;
+        for (int ms = 0; ms < 29500 && s.stage() != STOPPED; ms += 10) {
+            Stage stage = s.stage();
+            if (stage == CROSS) {
+                check(s.preSpinTps() > 0, "cross spin delayed");
+                s.crossingPosition(70, 7, 120.25);
+            }
+            if (stage == SQUARE_UP) check(s.nearGoal(.77, 0) && !s.nearGoal(1.1, 0), "staging");
+            if (stage == detect && (detect == FLOWER_CLEAR || s.open() || frames > 0) && ms % 30 == 0) {
+                s.observeTableTilt(ms*MS, ++frames, 62 + frames);
+            }
+            if (stage == EXIT_FLOWER) cleared = true;
+            if (stage == PARK) {
+                check(!s.loaderDown() && !s.open(), "unsafe park");
+                parked = true;
+            }
+            s.update(ms*MS, true, true, 1460, stage == PRELOAD ? 1420 : 1440, true, true);
+            check(!s.leftFlower(), "left after tilt");
+            if (s.parkingForTip()) check(!s.open(), "feeding after tilt");
+        }
+        check(parked && s.reason().contains("complete") && cleared == (detect != FAR_SHOT), "tip branch " + detect);
+    }
+
+    private static void checkTiltEvidence() {
+        GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
+        for (int i = 0; i < 10; i++) s.observeTableTilt(i*20*MS, 1, 120);
+        s.observeTableTilt(200*MS, 2, Double.NaN);
+        s.observeTableTilt(230*MS, 3, 75);
+        s.observeTableTilt(260*MS, 4, 75);
+        s.observeTableTilt(290*MS, 5, 10);
+        s.observeTableTilt(330*MS, 6, 100);
+        s.observeTableTilt(500*MS, 7, 100);
+        check(!s.parkingForTip(), "false tilt");
+        checkTip(FAR_SHOT);
+        checkTip(FLOWER_SHOT);
+        checkTip(FLOWER_CLEAR);
+    }
+
     private static void checkGardenSpeed() {
         GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
         int ms = 0;
@@ -172,9 +213,14 @@ public class CheckNectarRapid {
             check(a.settled((540+i*20)*MS) == (i == 3), "need three new frames");
         }
         check(!a.canSampleRapid(true, true, 8, 620*MS), "turret moved");
+        a.prepositioned(12, 630*MS);
+        check(a.canSampleRapid(true, true, 12, 1200*MS) && !a.settled(1200*MS), "preaim bypassed vision");
+        a.seedTop(-6);
+        check(a.trim() == -6 && !a.settled(1210*MS), "top needs new images");
     }
 
     public static void main(String[] args) {
+        checkTiltEvidence();
         checkGardenSpeed();
         checkRecovery();
         check(GardenTestSequence.parkShotTps(56.55, 10.62, 121.5) > 1400, "park speed");

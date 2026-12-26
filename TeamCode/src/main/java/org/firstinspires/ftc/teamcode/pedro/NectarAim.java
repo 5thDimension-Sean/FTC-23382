@@ -20,6 +20,23 @@ public final class NectarAim {
         residual = Double.NaN;
     }
 
+    // The servo can settle en route. The first stationary sample still
+    // checks for a changed command and starts with zero verified frames.
+    public void prepositioned(double angle, long now) {
+        if (!Double.isFinite(angle)) return;
+        command = angle;
+        stableSince = now;
+        samples = 0;
+        verifiedAt = -1;
+    }
+
+    // Carry only a starting servo correction between nearby shots. All
+    // image evidence is discarded and must be collected again at rest.
+    public void seedTop(double correction) {
+        reset();
+        if (Double.isFinite(correction)) trim = Math.max(-8, Math.min(8, correction));
+    }
+
     // Only bridge missing observations from pulse two through the final pair.
     // A conflicting row, a tipped cell or motion cancels the saved command.
     public boolean flowerAim(long now, boolean live, boolean missing, boolean onTarget,

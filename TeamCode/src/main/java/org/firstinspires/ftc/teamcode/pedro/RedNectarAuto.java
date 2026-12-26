@@ -51,6 +51,9 @@ public abstract class RedNectarAuto extends OpMode {
     private double target;
     private final NectarAim tableAim = new NectarAim();
     private boolean wasReady, testingLoader;
+    private double topCorrection;
+    private double preaimAngle = Double.NaN;
+    private long preaimTime;
 
     @Override public void init() {
         Constants.selectedTeam = Constants.colorRight;
@@ -214,8 +217,8 @@ public abstract class RedNectarAuto extends OpMode {
         telemetry.addData("Table aim", "upright=%b still=%b command error=%.1f", upright, still, error);
         if (now >= nextAimLog || (test.open() && !aligned)) {
             nextAimLog = now + 100_000_000L;
-            RobotLog.ii("Red2Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f tagError=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d confirmed=%b error=%.2f held=%b",
-                    pose, range, angle, gun.commandedAngleDegrees(), tableAim.trim(), tableAim.residual(), gun.getFlywheelVelocity(), target, upright, still, test.pulses(), gun.tagConfirmed(), error, aligned && !live);
+            RobotLog.ii("Red2Test", "far pose=%s range=%.2f angle=%.1f command=%.1f tagTrim=%.2f tagError=%.2f TPS=%.0f/%.0f upright=%b still=%b pulses=%d confirmed=%b error=%.2f held=%b tableRoll=%.1f",
+                    pose, range, angle, gun.commandedAngleDegrees(), tableAim.trim(), tableAim.residual(), gun.getFlywheelVelocity(), target, upright, still, test.pulses(), gun.tagConfirmed(), error, aligned && !live, gun.tableRollDegrees());
         }
         return aligned;
     }
@@ -307,8 +310,11 @@ public abstract class RedNectarAuto extends OpMode {
                     drive.drivetrain.stop(true);
                     roller.stop();
                     gun.moveBlocker("close");
-                    gun.setFlywheelVelocity(0);
                 }
+                // A single lost sample reset the entire flywheel ramp on CROSS.
+                // Keep only existing pre-spin through a brief drive dropout.
+                if (!rapid || !moving || test.preSpinTps() <= 0 || nowNs - brakeStarted >= 100_000_000L)
+                    gun.setFlywheelVelocity(0);
                 telemetry.addData("Braked for Pinpoint", device);
                 if (getRuntime() >= 29.5) {
                     test.stop("auto deadline");
@@ -339,6 +345,18 @@ public abstract class RedNectarAuto extends OpMode {
                 || (rapid && before == Stage.FLOWER_COLLECT));
         boolean aligned = (before == Stage.FAR_SHOT || prepareTop || before == Stage.FLOWER_SHOT)
                 ? ready && aimFar(pose, System.nanoTime()) : Math.abs(headingError) <= 8;
+        if (rapid && !test.leftFlower() && ready && !test.parkingForTip()) {
+            boolean watchingExit = before == Stage.FAR_CLEAR || before == Stage.FLOWER_CLEAR
+                    || before == Stage.EXIT_FLOWER;
+            if (watchingExit) gun.trackHive(pose, telemetry, false, Constants.colorRight);
+            if (watchingExit || before == Stage.FAR_SHOT || before == Stage.FLOWER_SHOT || prepareTop) {
+                double roll = gun.tableRollDegrees();
+                test.observeTableTilt(System.nanoTime(), gun.hiveFrameTimestamp(), roll);
+                telemetry.addData("Scoring tag roll", "%.1f deg", roll);
+                if (test.parkingForTip())
+                    RobotLog.ii("NectarRapid", "Confirmed table tilt %.1f at %.3f in %s, parking", roll, getRuntime(), before);
+            }
+        }
         // Check the starting location before authorizing the route.
         if (before == Stage.WAIT_PINPOINT) aligned &= Math.hypot(pose.x()-HOME.x(), pose.y()-HOME.y()) <= 1.25;
         if (before == Stage.PRELOAD && ready) {
@@ -372,9 +390,13 @@ public abstract class RedNectarAuto extends OpMode {
                 atGoal &= Math.abs(lateral) <= .75;
             }
             if (moving) {
+                // Start reversing the command near the end of the short pullback.
+                // The intake stays on and the blocker stays closed through the reversal.
+                boolean reverseNow = rapid && before == Stage.FLOWER_BACK && atGoal && miss <= .5;
                 boolean correcting = test.correcting();
                 done = test.endpointDone(drive.isBusy(), atGoal);
-                if ((correcting || (flowerLeg && done) || before == Stage.SQUARE_UP || before == Stage.LEFT_APPROACH
+                if (reverseNow) done = true;
+                else if ((correcting || (flowerLeg && done) || before == Stage.SQUARE_UP || before == Stage.LEFT_APPROACH
                         || before == Stage.LEFT_SHOT_RETURN || before == Stage.CROSS) && atGoal) {
                     // Do not advance while coasting through the arrival window.
                     Velocity v = drive.velocity();
@@ -422,6 +444,11 @@ public abstract class RedNectarAuto extends OpMode {
                     stage, matchLoader.position(), matchLoader.port(), matchLoader.pwmEnabled(), pose);
         }
         if (stage != before) {
+            if (rapid && stage == Stage.FAR_CLEAR) topCorrection = tableAim.trim() - GARDEN_AIM_DEG;
+            if (rapid && stage == Stage.SQUARE_UP) {
+                gun.aimAtPointFromPivot(Constants.turretPivot(flower.endPose()),
+                        Constants.hiveCellTarget(false, false), topCorrection, 0, telemetry);
+            }
             // Use the measured contact point instead of assuming the drive reached Y=128.
             if (stage == Stage.EXIT_FLOWER) {
                 // Retract the loader only after reversing clear of the flower.
@@ -434,7 +461,8 @@ public abstract class RedNectarAuto extends OpMode {
             } else if (stage == Stage.LEFT_SHOT_RETURN) {
                 leftShot = rapid ? AutoPaths.RED.nectarParkShot(pose) : AutoPaths.RED.nectarLeftShot(pose);
             } else if (stage == Stage.PARK) {
-                park = Paths.line(pose, RED_PARK).constant(test.leftFlower() ? RED_PARK.heading() : Math.PI / 2)
+                park = test.parkingForTip() ? AutoPaths.RED.nectarDirectPark(pose)
+                        : Paths.line(pose, RED_PARK).constant(test.leftFlower() ? RED_PARK.heading() : Math.PI / 2)
                         .with(Constants.foresightConfig.maxPathSpeed.at(1.0));
             } else if (stage == Stage.FLOWER_BACK) {
                 double back = rapid ? 3.25 : GardenTestSequence.FLOWER_PULLBACK_IN;
@@ -451,7 +479,8 @@ public abstract class RedNectarAuto extends OpMode {
             }
             if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_FINISH || stage == Stage.LEFT_SHOT_RETURN
                     || (rapid && stage == Stage.FLOWER_COLLECT && !test.leftFlower())) {
-                tableAim.reset(stage == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
+                if (rapid && !test.leftFlower() && stage != Stage.FAR_SHOT) tableAim.seedTop(topCorrection);
+                else tableAim.reset(stage == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
             }
             if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_COLLECT
                     || stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT) {
@@ -460,6 +489,7 @@ public abstract class RedNectarAuto extends OpMode {
                 if (stage == Stage.FAR_SHOT || (stage == Stage.FLOWER_SHOT && test.leftFlower())) {
                     target = test.feedFloor();
                     gun.pauseTargeting();
+                    if (rapid) tableAim.prepositioned(preaimAngle, preaimTime);
                 }
             } else {
                 Path next = pathFor(stage);
@@ -470,6 +500,8 @@ public abstract class RedNectarAuto extends OpMode {
                         gun.aimAtPointFromPivot(Constants.turretPivot(next.endPose()),
                                 Constants.hiveCellTarget(false, false),
                                 stage == Stage.CROSS ? GARDEN_AIM_DEG : 0, 0, telemetry);
+                        preaimAngle = gun.commandedAngleDegrees();
+                        preaimTime = System.nanoTime();
                     }
                     drive.follow(next.with(Constants.foresightConfig.timeoutConstraint.at(Double.POSITIVE_INFINITY)));
                 }

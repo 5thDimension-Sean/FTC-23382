@@ -38,6 +38,10 @@ public class turret {
     private HiveTarget.Row hiveSide = HiveTarget.Row.UNKNOWN;
     private boolean audienceCellTipped;
     private boolean scoringTableCellTipped;
+    private double tableRoll = Double.NaN;
+
+    public double tableRollDegrees() { return tableRoll; }
+    public double hiveFrameTimestamp() { return lastHiveFrame; }
 
     private final HiveTarget target = new HiveTarget();
 
@@ -169,6 +173,7 @@ public class turret {
         lastHiveFrame = Double.NaN;
         audienceCellTipped = false;
         scoringTableCellTipped = false;
+        tableRoll = Double.NaN;
     }
 
     /** Use only red scoring-table IDs, with the scoring row ordered along -X. */
@@ -286,6 +291,7 @@ public class turret {
         final int audience = 0, scoringTable = 1;
         boolean[] upright = new boolean[2];
         boolean[] inverted = new boolean[2];
+        double minimumRoll = Double.POSITIVE_INFINITY;
         for (FiducialResult tag : result.getFiducialResults()) {
             HiveTarget.Row row = HiveTarget.rowForId(blue, tag.getFiducialId());
             if (row == HiveTarget.Row.UNKNOWN) continue;
@@ -301,12 +307,15 @@ public class turret {
             double z = angles.getYaw(AngleUnit.RADIANS);
             double roll = Math.abs(Math.toDegrees(Math.atan2(Math.sin(z) * Math.cos(y),
                     Math.sin(z) * Math.sin(y) * Math.sin(x) + Math.cos(z) * Math.cos(x))));
+            // Use the least tilted scoring tag so an upright member vetoes a bad pose.
+            if (cell == scoringTable) minimumRoll = Math.min(minimumRoll, roll);
             if (roll < 80) {
                 upright[cell] = true;
             } else if (roll > 100) {
                 inverted[cell] = true;
             }
         }
+        tableRoll = Double.isFinite(minimumRoll) ? minimumRoll : Double.NaN;
         audienceCellTipped = inverted[audience] && !upright[audience];
         scoringTableCellTipped = inverted[scoringTable] && !upright[scoringTable];
         return HiveTarget.classify(upright[audience], inverted[audience],
