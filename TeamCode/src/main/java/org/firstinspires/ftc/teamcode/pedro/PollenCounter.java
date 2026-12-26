@@ -5,7 +5,7 @@ public final class PollenCounter {
     public enum Reading { UNKNOWN, CLEAR, BLOCKED }
     private static final long CLEAR_MS = 80;
     private static final long FOURTH_CLEAR_MS = 30;
-    private boolean fourthGap;
+    private boolean fourthGap, gapLoaded;
     private static final long MATCH_MS = 1500;
     private static final long OCCUPIED_MS = 500;
     private long occupiedSince = -1, lastSample = -1;
@@ -35,15 +35,26 @@ public final class PollenCounter {
     }
 
     public void ramp(Reading reading, long ms, int direction, boolean loaded) {
+        // Outtake is an explicit inventory reset, even if no ball crosses D0.
+        if (direction < 0) {
+            estimate = arrivals = withSightings = 0;
+            occupiedSince = lastSample = clearSince = firstOccupied = lastSeen = -1;
+            armed = fourthGap = gapLoaded = false;
+            return;
+        }
         if (lastSample >= 0 && ms - lastSample > 150) {
             occupiedSince = clearSince = -1;
             fourthGap = false;
         }
-        boolean eligible = estimate == 3 && direction > 0 && loaded && reading != Reading.UNKNOWN;
+        boolean eligible = estimate == 3 && direction > 0 && reading != Reading.UNKNOWN;
         if (!eligible) fourthGap = false;
         if (reading == Reading.CLEAR && clearSince < 0) {
             fourthGap = eligible && sustainedOccupancy();
+            gapLoaded = false;
         }
+        // Require load on both sides of a short gap, not every sample while
+        // the stack shifts. A single clear sample cannot qualify.
+        if (fourthGap && reading == Reading.CLEAR && loaded) gapLoaded = true;
         long previousSample = lastSample;
         lastSample = ms;
         boolean occupied = reading == Reading.BLOCKED;
@@ -56,10 +67,11 @@ public final class PollenCounter {
             if (clearSince < 0) clearSince = ms;
             if (ms - clearSince >= CLEAR_MS) armed = true;
         } else {
-            if (clearSince >= 0 && previousSample - clearSince < FOURTH_CLEAR_MS) fourthGap = false;
+            if (clearSince >= 0 && (previousSample == clearSince || ms - clearSince < FOURTH_CLEAR_MS
+                    || !gapLoaded)) fourthGap = false;
             clearSince = -1;
         }
-        if ((!armed && !fourthGap) || !occupied) {
+        if ((!armed && !(fourthGap && loaded)) || !occupied) {
             firstOccupied = -1;
             return;
         }
@@ -70,8 +82,8 @@ public final class PollenCounter {
         }
         // Consume each obstruction once, including idle events. A held ball
         // must not become a new pickup when the intake is switched on.
-        if (direction == firstDirection) {
-            estimate = Math.max(0, Math.min(4, estimate + Integer.signum(direction)));
+        if (direction > 0 && direction == firstDirection) {
+            estimate = Math.min(4, estimate + 1);
         }
         arrivals++;
         if (lastSeen >= 0 && ms >= lastSeen && ms - lastSeen <= MATCH_MS) withSightings++;

@@ -59,13 +59,13 @@ public final class CheckPollen {
             q.ramp(BLOCKED, t + 100, direction);
             q.ramp(BLOCKED, t + 115, direction);
             q.ramp(BLOCKED, t + 125, 1);
-            check(q.estimate() == Math.min(4, Math.max(0, before + direction)), "inventory");
+            check(q.estimate() == (direction < 0 ? 0 : Math.min(4, before + direction)), "inventory");
             t += 150;
         }
         check(PollenCounter.loaded(1400, 1080, 1180, 4.1, 30), "loaded intake");
         check(!PollenCounter.loaded(1400, 1080, 1180, 4.1, 130), "stale amps");
         check(!PollenCounter.loaded(1400, 0, 0, 6, 10), "stall");
-        for (int test = 0; test < 4; test++) {
+        for (int test = 0; test < 6; test++) {
             PollenCounter stack = new PollenCounter();
             for (int i = 0; i < 3; i++) {
                 int start = 200 * i;
@@ -76,11 +76,22 @@ public final class CheckPollen {
             }
             for (int ms = 560; ms <= 1300; ms += 20) stack.ramp(BLOCKED, ms, 1, true);
             check(stack.estimate() == 3, "sustained load alone");
-            stack.ramp(CLEAR, 1320, 1, true);
-            if (test != 1) stack.ramp(CLEAR, 1360, 1, true);
+            stack.ramp(CLEAR, 1320, 1, test != 5);
+            if (test != 1) stack.ramp(CLEAR, test == 4 ? 1340 : 1360, 1, test < 4);
             stack.ramp(BLOCKED, 1390, 1, test != 2);
             stack.ramp(BLOCKED, 1420, test == 3 ? 0 : 1, true);
-            check(stack.estimate() == (test == 0 ? 4 : 3), "fourth gap case " + test);
+            check(stack.estimate() == (test == 0 || test == 4 ? 4 : 3), "fourth gap case " + test);
+            stack.ramp(UNKNOWN, 1430, -1);
+            check(stack.estimate() == 0 && stack.arrivals() == 0, "instant reverse reset");
+            stack.ramp(BLOCKED, 1440, -1);
+            stack.ramp(BLOCKED, 1450, 1);
+            stack.ramp(BLOCKED, 1460, 1);
+            check(stack.estimate() == 0, "ignore exiting ball");
+            stack.ramp(CLEAR, 1500, 1);
+            stack.ramp(CLEAR, 1600, 1);
+            stack.ramp(BLOCKED, 1620, 1);
+            stack.ramp(BLOCKED, 1640, 1);
+            check(stack.estimate() == 1, "next pickup starts at one");
         }
         System.out.println("Pollen checks passed");
     }

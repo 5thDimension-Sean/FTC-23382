@@ -78,7 +78,7 @@ public class FloorBallTest extends LinearOpMode {
                 if (!isStarted()) {
                     if (useCamera()) telemetry.addLine("D-pad up/down yellow ID");
                     telemetry.addData("TeleOp pickup", "%d TPS", rollers.competitionFeedTps(false));
-                    telemetry.addLine("Start empty. G1 RT toggles intake, LT reverses");
+                    telemetry.addLine("Start empty. G1 R2 toggles intake, L2 reverses and resets count");
                     if (gamepad1.dpadUpWasPressed()) yellowId++;
                     if (gamepad1.dpadDownWasPressed()) yellowId = Math.max(1, yellowId - 1);
                 } else if (!running || gamepad1.aWasPressed()) {
@@ -95,7 +95,6 @@ public class FloorBallTest extends LinearOpMode {
                 if (running) {
                     if (gamepad2.dpadUpWasPressed()) held = Math.min(4, held + 1);
                     if (gamepad2.dpadDownWasPressed()) held = Math.max(0, held - 1);
-                    telemetry.addData("Manual held (G2 up/down)", held);
                     if (gamepad1.yWasPressed()) attempts++;
                     boolean pressed = gamepad1.rightTriggerWasPressed();
                     boolean reverse = gamepad1.left_trigger > 0.5;
@@ -127,7 +126,9 @@ public class FloorBallTest extends LinearOpMode {
                     telemetry.addData("Pickup attempts (G1 Triangle)", attempts);
                     telemetry.addData("Intake target / left / right TPS", "%.0f / %.0f / %.0f",
                             rollers.targetTicksPerSecond(), rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond());
-                    telemetry.addData("G1 RT toggle / LT reverse", !controlsReady ? "Release triggers"
+                    if (reverse) held = 0;
+                    telemetry.addData("Manual held (G2 up/down)", held);
+                    telemetry.addData("G1 R2 toggle / L2 reverse + reset", !controlsReady ? "Release triggers"
                             : reverse ? "REVERSE" : forward ? "ON" : "OFF");
                 }
                 telemetry.addData("Blocker command", "%s %.2f", blockerOpen ? "OPEN" : "CLOSED",
@@ -153,7 +154,7 @@ public class FloorBallTest extends LinearOpMode {
                             rollers.targetTicksPerSecond(), rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
                             rollers.leftCurrentAmps() + rollers.rightCurrentAmps(), rollers.currentSampleAgeMs());
                     counter.ramp(state, SystemClock.elapsedRealtime(), direction, loaded);
-                    indicator.show(state == PollenCounter.Reading.UNKNOWN
+                    indicator.show(direction >= 0 && state == PollenCounter.Reading.UNKNOWN
                             ? ShooterLight.OFF : ShooterLight.inventory(counter.estimate()));
                     telemetry.addData("Estimated held", "%d / 4  %s", counter.estimate(), indicator.status());
                 }
