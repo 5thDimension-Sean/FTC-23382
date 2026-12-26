@@ -18,7 +18,8 @@ import java.util.concurrent.Future;
 
 /** Intake and sensor diagnostic. No drivetrain or shooter commands. */
 @TeleOp(name = "HuskyLens Pollen + Ramp", group = "Test")
-public final class FloorBallTest extends LinearOpMode {
+public class FloorBallTest extends LinearOpMode {
+    protected boolean useCamera() { return true; }
     // Match turret.moveBlocker without initializing the turret or shooter.
     private static final double OPEN = 0.25, CLOSED = 0.47;
     private int yellowId = 4;
@@ -48,8 +49,10 @@ public final class FloorBallTest extends LinearOpMode {
         TunerRunLog log = new TunerRunLog("Pollen", "running", "hub2_D0", "estimated_held",
                 "yellow_id", "visible", "single_camera_id", "intake_direction", "events", "recent_yellow", "sustained_occupancy",
                 "blocker_command", "attempt", "target_tps", "left_tps", "right_tps",
-                "left_A", "right_A", "current_age_ms", "driver_held");
-        HuskyLens camera = hardwareMap.tryGet(HuskyLens.class, "husky");
+                "left_A", "right_A", "current_age_ms", "driver_held",
+                "compression", "window_A", "window_tps", "camera_enabled");
+        IntakeCompression compression = new IntakeCompression();
+        HuskyLens camera = useCamera() ? hardwareMap.tryGet(HuskyLens.class, "husky") : null;
         try {
             if (camera != null && camera.knock()) {
                 camera.selectAlgorithm(HuskyLens.Algorithm.COLOR_RECOGNITION);
@@ -73,7 +76,8 @@ public final class FloorBallTest extends LinearOpMode {
             while (!isStopRequested()) {
                 int direction = 0;
                 if (!isStarted()) {
-                    telemetry.addLine("D-pad up/down yellow ID");
+                    if (useCamera()) telemetry.addLine("D-pad up/down yellow ID");
+                    telemetry.addData("TeleOp pickup", "%d TPS", rollers.competitionFeedTps(false));
                     telemetry.addLine("Start empty. G1 RT toggles intake, LT reverses");
                     if (gamepad1.dpadUpWasPressed()) yellowId++;
                     if (gamepad1.dpadDownWasPressed()) yellowId = Math.max(1, yellowId - 1);
@@ -82,6 +86,7 @@ public final class FloorBallTest extends LinearOpMode {
                     attempts = 0;
                     held = 0;
                     counter = new PollenCounter();
+                    compression = new IntakeCompression();
                     frameTime = -1;
                     cameraStatus = "Waiting";
                     // Ignore a camera request from before reset.
@@ -108,9 +113,18 @@ public final class FloorBallTest extends LinearOpMode {
                     direction = reverse ? -1 : forward ? 1 : 0;
                     rollers.runCompetitionFeed(forward, reverse, false);
                     long now = System.nanoTime();
-                    rollers.sampleVelocity(now);
-                    if (forward) rollers.sampleForwardCurrent(now);
-                    telemetry.addData("Pickup attempts (G1 Y)", attempts);
+                    if (useCamera()) {
+                        rollers.sampleVelocity(now);
+                        if (forward) rollers.sampleForwardCurrent(now);
+                    } else {
+                        rollers.sampleDiagnostic(now, forward);
+                    }
+                    compression.update(SystemClock.elapsedRealtime(), forward && !blockerOpen,
+                            rollers.targetTicksPerSecond(), rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
+                            rollers.leftCurrentAmps() + rollers.rightCurrentAmps(), rollers.currentSampleAgeMs());
+                    telemetry.addData("Compression (independent)", "%s  %.2f A  %.0f TPS",
+                            compression.detected() ? "LOADED" : "Unconfirmed", compression.amps(), compression.speed());
+                    telemetry.addData("Pickup attempts (G1 Triangle)", attempts);
                     telemetry.addData("Intake target / left / right TPS", "%.0f / %.0f / %.0f",
                             rollers.targetTicksPerSecond(), rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond());
                     telemetry.addData("G1 RT toggle / LT reverse", !controlsReady ? "Release triggers"
@@ -120,7 +134,7 @@ public final class FloorBallTest extends LinearOpMode {
                         blockerOpen ? OPEN : CLOSED);
                 telemetry.addLine("G2 D-pad left toggles | LT opens | LB holds toggle closed");
                 if (camera != null) pollCamera(camera, worker);
-                telemetry.addData("Floor pollen (ID " + yellowId + ")", camera == null ? "Check husky"
+                if (useCamera()) telemetry.addData("Floor pollen (ID " + yellowId + ")", camera == null ? "Check husky"
                         : frameTime < 0 ? cameraStatus
                         : SystemClock.elapsedRealtime() - frameTime > 350 ? "Stale" : Integer.toString(visible));
                 PollenCounter.Reading state = PollenCounter.Reading.UNKNOWN;
@@ -149,7 +163,7 @@ public final class FloorBallTest extends LinearOpMode {
                 if (running) {
                     telemetry.addData("Ramp", counter.sustainedOccupancy() ? "Occupied 0.5s+ (count unknown)" : "No sustained detection");
                     telemetry.addData("Ramp events", counter.arrivals());
-                    telemetry.addData("With floor sighting in prior 1.5 s", counter.withSightings());
+                    if (useCamera()) telemetry.addData("With floor sighting in prior 1.5 s", counter.withSightings());
                     telemetry.addLine(counter.armed() ? "Ready | A resets" : "Waiting for clear ramp | A resets");
                 }
                 boolean fresh = frameTime >= 0 && SystemClock.elapsedRealtime() - frameTime <= 350;
@@ -159,7 +173,8 @@ public final class FloorBallTest extends LinearOpMode {
                         blockerOpen ? OPEN : CLOSED, attempts, rollers.targetTicksPerSecond(),
                         rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
                         forward ? rollers.leftCurrentAmps() : Double.NaN,
-                        forward ? rollers.rightCurrentAmps() : Double.NaN, rollers.currentSampleAgeMs(), held);
+                        forward ? rollers.rightCurrentAmps() : Double.NaN, rollers.currentSampleAgeMs(), held,
+                        compression.detected() ? 1 : 0, compression.amps(), compression.speed(), useCamera() ? 1 : 0);
                 telemetry.addData("Pollen log", log.status());
                 telemetry.update();
                 sleep(10);

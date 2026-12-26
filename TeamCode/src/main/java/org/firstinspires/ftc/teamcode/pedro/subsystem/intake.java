@@ -113,6 +113,18 @@ public class intake {
     public void sampleForwardCurrent(long now) {
         if (currentPower < Math.min(0.8, requestedForward) || now < nextCurrentSampleAt) return;
         nextCurrentSampleAt = now + CURRENT_SAMPLE_NS;
+        readCurrent();
+    }
+
+    /** Paired speed and load samples for the compression diagnostic only. */
+    public void sampleDiagnostic(long now, boolean forward) {
+        if (now < nextCurrentSampleAt) return;
+        nextCurrentSampleAt = now + TimeUnit.MILLISECONDS.toNanos(20);
+        sampleVelocityNow(now);
+        if (forward) readCurrent();
+    }
+
+    private void readCurrent() {
         leftCurrentAmps = intakeLeft.getCurrent(CurrentUnit.AMPS);
         rightCurrentAmps = intakeRight.getCurrent(CurrentUnit.AMPS);
         currentSampleAt = System.nanoTime();
