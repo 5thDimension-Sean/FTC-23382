@@ -30,6 +30,8 @@ public abstract class RedNectarAuto extends OpMode {
     private static final double PRELOAD_LEFT_DEG = 6.0;
     // From behind the turret, -1.75 degrees is about one inch right at 32.7 inches.
     private static final double GARDEN_AIM_DEG = -1.75;
+    // Trial correction for the final flower shot from the parking position.
+    private static final double PARK_AIM_DEG = -2.0;
     private final ShooterIndicator indicator = new ShooterIndicator();
     private final turret gun = new turret();
     private final intake roller = new intake();
@@ -297,7 +299,9 @@ public abstract class RedNectarAuto extends OpMode {
         if (ready != wasReady) {
             RobotLog.ii("Red2Test", "stage=%s pinpoint=%s ready=%b pose=%s", before, device, ready, pose);
             wasReady = ready;
-            if (!ready) tableAim.reset(before == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
+            if (!ready) tableAim.reset(before == Stage.FAR_SHOT ? GARDEN_AIM_DEG
+                    : (before == Stage.LEFT_SHOT_RETURN || (before == Stage.FLOWER_SHOT && test.leftFlower()))
+                    ? PARK_AIM_DEG : 0);
         }
         long nowNs = System.nanoTime();
         boolean flowerLeg = before == Stage.FLOWER_IN || before == Stage.FLOWER_BACK
@@ -511,7 +515,8 @@ public abstract class RedNectarAuto extends OpMode {
             if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_FINISH || stage == Stage.LEFT_SHOT_RETURN
                     || (rapid && stage == Stage.FLOWER_COLLECT && !test.leftFlower())) {
                 if (rapid && !test.leftFlower() && stage != Stage.FAR_SHOT) tableAim.seedTop(topCorrection);
-                else tableAim.reset(stage == Stage.FAR_SHOT ? GARDEN_AIM_DEG : 0);
+                else tableAim.reset(stage == Stage.FAR_SHOT ? GARDEN_AIM_DEG
+                        : stage == Stage.LEFT_SHOT_RETURN ? PARK_AIM_DEG : 0);
             }
             if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_COLLECT
                     || stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT) {
@@ -530,7 +535,7 @@ public abstract class RedNectarAuto extends OpMode {
                     if (rapid && (stage == Stage.CROSS || stage == Stage.LEFT_SHOT_RETURN)) {
                         gun.aimAtPointFromPivot(Constants.turretPivot(next.endPose()),
                                 Constants.hiveCellTarget(false, false),
-                                stage == Stage.CROSS ? GARDEN_AIM_DEG : 0, 0, telemetry);
+                                stage == Stage.CROSS ? GARDEN_AIM_DEG : PARK_AIM_DEG, 0, telemetry);
                         preaimAngle = gun.commandedAngleDegrees();
                         preaimTime = System.nanoTime();
                     }

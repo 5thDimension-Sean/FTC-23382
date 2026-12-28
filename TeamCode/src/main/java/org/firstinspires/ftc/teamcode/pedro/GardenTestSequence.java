@@ -558,6 +558,10 @@ public final class GardenTestSequence {
         }
         pairedTarget = rapid && stage == Stage.PRELOAD && target > 0
                 ? readiness.burstTarget(target, measured) : 0;
+        // The last preload pair may have flown long. Keep its target at the
+        // first-ball reduction while retaining the paired blocker sequence.
+        if (rapid && stage == Stage.PRELOAD && pulses >= 2 && pairedTarget > 0)
+            pairedTarget = Math.min(pairedTarget, Math.max(0, target - 20));
         double shotTarget = stage == Stage.PRELOAD && pairedTarget > 0 ? pairedTarget : target;
         // Give each flower ball one second at the normal threshold, then accept
         // the standard feed minimum regardless of battery voltage.
