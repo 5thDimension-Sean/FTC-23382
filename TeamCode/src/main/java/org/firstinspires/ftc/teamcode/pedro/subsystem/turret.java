@@ -112,8 +112,12 @@ public class turret {
     }
 
     public void useTeleOpFlywheelGains(boolean trial) {
-        flywheel.setVelocityPIDFCoefficients(trial ? Constants.TRIAL_FLYWHEEL_KP : Constants.TELEOP_FLYWHEEL_KP, Constants.TURRET_FLYWHEEL_KI,
-                Constants.TELEOP_FLYWHEEL_KD, Constants.TELEOP_FLYWHEEL_KF);
+        setTeleOpFlywheelFeedforward(Constants.TELEOP_FLYWHEEL_KF, trial);
+    }
+
+    public void setTeleOpFlywheelFeedforward(double kF, boolean trial) {
+        flywheel.setVelocityPIDFCoefficients(trial ? Constants.TRIAL_FLYWHEEL_KP : Constants.TELEOP_FLYWHEEL_KP,
+                Constants.TURRET_FLYWHEEL_KI, Constants.TELEOP_FLYWHEEL_KD, kF);
     }
 
     /** Reports the upright Hive cell and returns true when the audience side is confirmed upright. */

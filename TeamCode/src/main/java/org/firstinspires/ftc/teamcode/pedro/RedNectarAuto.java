@@ -41,7 +41,7 @@ public abstract class RedNectarAuto extends OpMode {
     private static final Pose RED_PARK = new Pose(10.62, 117.87, 3 * Math.PI / 2);
     private final NectarControl sensors = new NectarControl();
     private long nextBattery;
-    private double volts = Double.NaN, appliedF = Constants.TURRET_FLYWHEEL_KF;
+    private double volts = Double.NaN, appliedF = Constants.TELEOP_FLYWHEEL_KF;
     private Path exitFlower, park, squareUp, leftApproach, leftIntake, leftShot;
     private Path garden, backUp, reenter, cross, flower, flowerBack, flowerReturn;
     private boolean retryEnabled;
@@ -65,6 +65,8 @@ public abstract class RedNectarAuto extends OpMode {
         if (rapid) roller.initTeleOp(hardwareMap);
         else roller.init(hardwareMap);
         gun.init(hardwareMap);
+        gun.useTeleOpFlywheelGains(true);
+        appliedF = Constants.TELEOP_FLYWHEEL_KF;
         indicator.init(hardwareMap);
         initialized = true;
         roller.stop();
@@ -244,13 +246,14 @@ public abstract class RedNectarAuto extends OpMode {
             }
             sensors.sampleBattery(volts);
         }
-        // Compensate both table volleys, including their closed-gate spin-up.
-        double nominal = Constants.TURRET_FLYWHEEL_KF;
-        boolean table = stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT
+        // Keep voltage compensation active through paired preload and table volleys.
+        double nominal = Constants.TELEOP_FLYWHEEL_KF;
+        boolean shootingStage = stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT
+                || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT
                 || stage == Stage.FAR_CLEAR || stage == Stage.FLOWER_CLEAR || test.preSpinTps() > 0;
-        double desired = table ? sensors.feedforward(nominal) : nominal;
+        double desired = shootingStage ? sensors.feedforward(nominal) : nominal;
         if (!test.open() && (Math.abs(desired - appliedF) >= .15 || (desired == nominal && appliedF != nominal))) {
-            gun.setAutoFlywheelFeedforward(desired);
+            gun.setTeleOpFlywheelFeedforward(desired, true);
             appliedF = desired;
         }
         telemetry.addData("Battery / flywheel F", "%.2f V / %.2f", volts, appliedF);
@@ -545,10 +548,10 @@ public abstract class RedNectarAuto extends OpMode {
         }
         boolean far = stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
         boolean flowerShot = stage == Stage.FLOWER_SHOT || stage == Stage.FLOWER_CLEAR;
-        double wheelCommand = preload || far || flowerShot
-                ? test.wheelCommand(target, speed) : test.preSpinTps();
+        double requestedWheel = preload || far || flowerShot ? target : test.preSpinTps();
+        double wheelCommand = test.wheelCommand(requestedWheel, speed, nowNs);
         battery(nowNs, stage);
-        gun.setFlywheelVelocity(wheelCommand);
+        gun.setTeleOpVelocity(wheelCommand, speed);
         gun.moveBlocker(test.open() ? "open" : "close");
         indicator.show(ShooterLight.status(test.open()));
         telemetry.addData("Shooter RGB", indicator.status());

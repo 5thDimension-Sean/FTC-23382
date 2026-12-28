@@ -53,6 +53,8 @@ public final class GardenTestSequence {
     private FlywheelReadiness readiness;
     private long feedNs, lastFeedUpdate;
     private double rapidCommand, rapidTarget;
+    private double pairedTarget;
+    private boolean gardenOverSpeedLock;
     // Initial four-ball transfer window. Count only time the blocker actually stayed open.
     static final long RAPID_FEED_NS = 1_600_000_000L;
     public long feedMs() { return feedNs / 1_000_000L; }
@@ -99,6 +101,9 @@ public final class GardenTestSequence {
         }
         if (flowerPushStart < 0) flowerPushStart = now;
         long duration = retry ? 300_000_000L : 350_000_000L;
+        // The first retry reached the endpoint window, then the 20% cap let
+        // Pedro settle short of it. Keep the fast approach until contact range.
+        if (retry && rapid && forwardIn > .75) return .60;
         if (now - flowerPushStart >= duration) return .20;
         if (rapid) return .60;
         return retry ? .40 : .50;
@@ -165,7 +170,7 @@ public final class GardenTestSequence {
                                 double speed, double yawRate) {
         boolean retry = stage == Stage.FLOWER_RETURN;
         if (!rapid || (!retry && stage != Stage.FLOWER_IN) || flowerPushStart < 0
-                || !(forward > 2.5 && forward <= (retry ? 4 : 4.5) && Math.abs(lateral) <= .75
+                || !(forward > .5 && forward <= (retry ? 4 : 4.5) && Math.abs(lateral) <= .75
                 && Math.abs(turn) <= 4 && speed < 2 && Math.abs(yawRate) < 4)) {
             shortSince = -1;
             return false;
@@ -214,23 +219,17 @@ public final class GardenTestSequence {
                 || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR);
     }
 
-    // Aim for the bottom of the final pair's window once recovered. Keep the same
-    // command during clearance so the last ball doesn't see a fresh spin-up.
+    // Keep the normal paired shots on the same bounded command used by TeleOp.
+    // Rapid volleys retain their auto-specific command and recovery corrections.
     public double wheelCommand(double target, double speed) {
-        if (!Double.isFinite(target) || target <= 0) return 0;
+        return wheelCommand(target, speed, System.nanoTime());
+    }
+
+    public double wheelCommand(double target, double speed, long now) {
         if (rapidTransfer()) return rapidCommand;
-        // Retain full spin-up and paired timing. Ease the command only while
-        // the first preload passes the blocker, without lowering readiness.
-        if (rapid && stage == Stage.PRELOAD && pulses == 0 && open)
-            return Math.max(feedFloor(), target - 20);
-        if (lastPair() && (speed >= feedFloor() || open || pulses == 4)) return feedFloor();
-        if (!open && speed > ceiling(target)
-                && (stage == Stage.PRELOAD || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT))
-            return feedFloor();
-        // Keep the range-based request inside the permitted band at either end of the route.
-        if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT)
-            return Math.max(feedFloor(), Math.min(target, ceiling(target)));
-        return target;
+        if (!Double.isFinite(target) || target <= 0) return 0;
+        double requested = rapid && stage == Stage.PRELOAD && pairedTarget > 0 ? pairedTarget : target;
+        return readiness.driverCommand(requested, speed, now);
     }
 
     public double ceiling(double target) {
@@ -515,7 +514,13 @@ public final class GardenTestSequence {
         boolean permitted = valid && (feedNs > 0 || now - readySince >= aimDwellNs());
         rapidTarget = readiness.burstTarget(target, measured);
         // Keep the entry ceiling throughout garden feed, even after a load dip.
-        boolean overspeed = stage == Stage.FAR_SHOT && measured > rapidTarget + 20;
+        if (stage == Stage.FAR_SHOT) {
+            if (measured > rapidTarget + 5) gardenOverSpeedLock = true;
+            else if (gardenOverSpeedLock && measured <= rapidTarget - 5) gardenOverSpeedLock = false;
+        } else {
+            gardenOverSpeedLock = false;
+        }
+        boolean overspeed = stage == Stage.FAR_SHOT && gardenOverSpeedLock;
         // The longer parked shot fell short when the next ball followed
         // through a deep load dip. Requalify speed before feeding again.
         boolean wheelDip = open && rapidTarget - measured >= (finalVolley ? 50 : 70);
@@ -530,7 +535,7 @@ public final class GardenTestSequence {
             double extra = Math.min(45, Math.max(0, rapidTarget - measured - 20));
             if (extra > 0) rapidCommand = Math.max(rapidCommand, rapidTarget + extra);
         }
-        status = !valid ? "waiting for pose and aim" : overspeed ? "garden overspeed"
+        status = !valid ? "waiting for pose and aim" : overspeed ? "garden speed settling"
                 : wheelDip ? "wheel dip recovery" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";
     }
@@ -547,6 +552,9 @@ public final class GardenTestSequence {
             rapidShot(now, localized, shotAligned, atGoal, target, measured);
             return;
         }
+        pairedTarget = rapid && stage == Stage.PRELOAD && target > 0
+                ? readiness.burstTarget(target, measured) : 0;
+        double shotTarget = stage == Stage.PRELOAD && pairedTarget > 0 ? pairedTarget : target;
         // Give each flower ball one second at the normal threshold, then accept
         // the standard feed minimum regardless of battery voltage.
         reducedFloor = stage == Stage.FLOWER_SHOT && !open && now - closedSince >= FLOWER_SPEED_WAIT_NS;
@@ -625,12 +633,16 @@ public final class GardenTestSequence {
                 if (!shotAligned || (stage == Stage.FAR_SHOT && !atGoal) || !Double.isFinite(target) || target <= 0) {
                     readySince = -1;
                     status = !shotAligned ? (stage == Stage.PRELOAD ? "start heading" : "table aim") : "invalid target";
+                    readiness.driverFeed(false, shotTarget, measured, now, false);
+                    gate.update(false, shotTarget, measured, now);
                     if (open || (pulses > 0 && stage != Stage.PRELOAD)) stop(status);
                     return;
                 }
                 if (readySince < 0) readySince = now;
                 if (!Double.isFinite(measured) || measured < 100) {
                     status = "no flywheel speed";
+                    readiness.driverFeed(false, shotTarget, measured, now, false);
+                    gate.update(false, shotTarget, measured, now);
                     if (open || (pulses > 0 && !(stage == Stage.PRELOAD && preloadRestart))) stop(status);
                     return;
                 }
@@ -639,20 +651,11 @@ public final class GardenTestSequence {
                     status = "table aim settling";
                     return;
                 }
-                // Do not extend a pulse already in progress.
-                if (!open && measured > ceiling(target)) {
-                    status = "above feed speed";
-                    return;
-                }
-                double floor = feedFloor();
-                if (!open && measured < floor) {
-                    status = pulses == 0 ? "below feed speed" : "recovery below feed speed";
-                    return;
-                }
-                boolean next = gate.update(true, target, measured, now, floor);
-                status = gate.phase();
-                if (next && reducedFloor && measured < minimumTps + 40) status += " timed speed fallback";
-                if (pulses == 2 && !next && measured < floor) status = "recovery below feed speed";
+                // Match TeleOp's paired sequence. The wheel must qualify against
+                // its shot target, and each pair waits for the same recovery band.
+                boolean ready = readiness.driverFeed(true, shotTarget, measured, now, false);
+                boolean next = gate.update(ready, shotTarget, measured, now);
+                status = ready ? gate.phase() : "waiting for TeleOp flywheel speed";
                 if (open && !next) closedSince = now;
                 if (open && !next && ++pulses == 4) {
                     enter(stage == Stage.FLOWER_SHOT ? Stage.FLOWER_CLEAR
