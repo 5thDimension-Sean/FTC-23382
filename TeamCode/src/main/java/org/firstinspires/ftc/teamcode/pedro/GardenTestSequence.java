@@ -116,7 +116,6 @@ public final class GardenTestSequence {
     }
 
     // The table volley uses the measured pivot and tag trim, not the nominal endpoint.
-    // Use the same tolerance for arrival, shooting and clearance before the flower.
     public boolean nearGoal(double distance, double headingDeg) {
         if (rapid && stage == Stage.FLOWER_IN)
             return distance <= 1.5 && Math.abs(headingDeg) <= 4;
@@ -125,6 +124,11 @@ public final class GardenTestSequence {
         // contact push so a near-arrival doesn't route straight to EXIT_FLOWER.
         if (rapid && stage == Stage.FLOWER_RETURN)
             return distance <= 2.0 && Math.abs(headingDeg) <= 4;
+        // The top flower must always get a shot attempt after its intake passes.
+        // The intake path may finish short, so accept the full contact-push range
+        // while the turret still aims from the measured robot pose.
+        if (rapid && !left && (stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT))
+            return distance <= 5.0 && Math.abs(headingDeg) <= 4;
         if (rapid && left && (stage == Stage.LEFT_SHOT_RETURN || stage == Stage.FLOWER_SHOT))
             return distance <= ARRIVAL_IN && Math.abs(headingDeg) <= 4;
         boolean crossing = stage == Stage.LEFT_SHOT_RETURN || (left && stage == Stage.FLOWER_SHOT) || stage == Stage.CROSS || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
@@ -706,7 +710,19 @@ public final class GardenTestSequence {
             case FLOWER_BACK:
             case FLOWER_RETURN:
                 if (!pathDone) break;
-                if (rapid && !atGoal && shortPushComplete(now)) {
+                if (rapid && !left && !atGoal) {
+                    // The top flower gets its shot attempt even when an intake
+                    // leg ends outside the contact window. Keep the retry legs,
+                    // then continue to FLOWER_FINISH instead of exiting early.
+                    if (stage == Stage.FLOWER_IN) {
+                        firstPassEmpty = true;
+                        enter(Stage.FLOWER_BACK, now);
+                    } else if (stage == Stage.FLOWER_BACK) {
+                        enter(Stage.FLOWER_RETURN, now);
+                    } else {
+                        enter(Stage.FLOWER_FINISH, now);
+                    }
+                } else if (rapid && !atGoal && shortPushComplete(now)) {
                     if (stage == Stage.FLOWER_IN) {
                         firstPassEmpty = true;
                         enter(Stage.FLOWER_BACK, now);
@@ -731,9 +747,16 @@ public final class GardenTestSequence {
                     enter(Stage.FLOWER_BACK, now);
                 } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid ? .40 : .90)) {
                     boolean empty = firstPassEmpty && likelyEmpty(now);
-                    if (left) leftEmpty = empty;
-                    if (left || empty || parkForTip) enter(Stage.EXIT_FLOWER, now);
-                    else enter(Stage.FLOWER_SHOT, now);
+                    if (left) {
+                        leftEmpty = empty;
+                        enter(Stage.EXIT_FLOWER, now);
+                    } else if (parkForTip) {
+                        enter(Stage.EXIT_FLOWER, now);
+                    } else {
+                        // Always attempt the top flower volley, even when the
+                        // intake current did not confirm a ball load.
+                        enter(Stage.FLOWER_SHOT, now);
+                    }
                 }
                 break;
             case FLOWER_CLEAR:
