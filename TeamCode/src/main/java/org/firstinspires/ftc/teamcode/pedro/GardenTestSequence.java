@@ -425,7 +425,9 @@ public final class GardenTestSequence {
         double transferBoost = ShotTable.rapidFeedBoost(range, true, x, y);
         // The garden volley still flew long after the earlier reduction. Keep
         // the measured tag correction and lower only its wheel target further.
-        return stage == Stage.FAR_SHOT ? base + transferBoost - 50 : base + transferBoost;
+        if (stage == Stage.FAR_SHOT) return base + transferBoost - 50;
+        // The first flower is the top flower, before the left flower trip.
+        return base + transferBoost - (stage == Stage.FLOWER_SHOT && !left ? 10 : 0);
     }
 
     // The final safety volley is time-limited even if recovery interrupts it.
