@@ -49,8 +49,8 @@ public abstract class RedNectarAuto extends OpMode {
     private boolean retryEnabled;
     private long nextSample, nextAimLog;
     private long nextShotLog, nextDriveLog, brakeStarted;
-    // Repeated paired volleys flew long, so start another 20 TPS below the last run.
-    private int preloadTrimTps = -50;
+    // Repeated paired volleys flew long, so lower the preload target by 30 TPS.
+    private int preloadTrimTps = -60;
     private GardenTestSequence test;
     private boolean initialized, stopped;
     private double target;
