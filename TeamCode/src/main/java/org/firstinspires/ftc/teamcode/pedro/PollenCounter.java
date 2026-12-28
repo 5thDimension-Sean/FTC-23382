@@ -78,7 +78,9 @@ public final class PollenCounter {
         boolean eligible = estimate == 3 && direction > 0 && reading != Reading.UNKNOWN;
         if (!eligible) fourthGap = false;
         if (reading == Reading.CLEAR && clearSince < 0) {
-            fourthGap = eligible && sustainedOccupancy();
+            // A load-confirmed fourth can briefly uncover the beam even when
+            // motion keeps D0 from staying blocked for half a second.
+            fourthGap = eligible && (sustainedOccupancy() || loaded);
             gapLoaded = false;
         }
         // Require load on both sides of a short gap, not every sample while
@@ -206,7 +208,8 @@ public final class PollenCounter {
         if (referenceWindows < 2 && !rollingStack && !sustainedOccupancy()) return;
         double amps = load.amps(), speed = load.speed();
         // Learn the actual three-ball load, including tightly compressed stacks.
-        // Require two similar windows before using it as a reference.
+        // Establish the reference in one window. The next confirmed rise is
+        // sufficient, so a moving driver gets a useful light promptly.
         if (referenceWindows == 0 || (referenceWindows == 1
                 && (Math.abs(amps - stackAmps) > 0.45 || Math.abs(speed - stackSpeed) > 55))) {
             stackAmps = amps;
@@ -217,10 +220,8 @@ public final class PollenCounter {
         double rise = amps - stackAmps, drop = stackSpeed - speed;
         if (referenceWindows >= 2 && rise >= Math.max(0.6, stackAmps * 0.15)
                 && drop >= 65 && amps >= 4.0) {
-            if (++fourthWindows >= 2) {
-                estimate = 4;
-                fromLoad = true;
-            }
+            estimate = 4;
+            fromLoad = true;
             return;
         }
         fourthWindows = 0;
