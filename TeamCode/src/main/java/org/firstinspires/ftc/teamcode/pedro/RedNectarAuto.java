@@ -50,7 +50,7 @@ public abstract class RedNectarAuto extends OpMode {
     private long nextSample, nextAimLog;
     private long nextShotLog, nextDriveLog, brakeStarted;
     // Preload uses its own corner calibration and driver trim.
-    private int preloadTrimTps = -60;
+    private int preloadTrimTps = -150;
     private GardenTestSequence test;
     private boolean initialized, stopped;
     private double target;
@@ -112,10 +112,10 @@ public abstract class RedNectarAuto extends OpMode {
         telemetry.addData("Shooter RGB", indicator.status());
         if (!rapid && gamepad1.aWasPressed()) retryEnabled = !retryEnabled;
         int step = (gamepad1.dpadUpWasPressed() ? 1 : 0) - (gamepad1.dpadDownWasPressed() ? 1 : 0);
-        preloadTrimTps = Math.max(-100, Math.min(0, preloadTrimTps + 20 * step));
+        preloadTrimTps = Math.max(-200, Math.min(0, preloadTrimTps + 20 * step));
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
         telemetry.addData("Preload G1 D-pad up/down", "%.0f TPS (%+d trim)", target, preloadTrimTps);
-        if (rapid) telemetry.addLine("Rapid preload, garden and flowers | direct garden exit | one quick retry at each flower");
+        if (rapid) telemetry.addLine("Paired preload; rapid garden and flowers | direct garden exit | quick retry at each flower");
         else telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light or partial load" : "Log only");
         drive.localizer.update();
         aim(HOME);
@@ -255,7 +255,7 @@ public abstract class RedNectarAuto extends OpMode {
                 || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT
                 || stage == Stage.FAR_CLEAR || stage == Stage.FLOWER_CLEAR || test.preSpinTps() > 0;
         double desired = shootingStage ? sensors.feedforward(nominal) : nominal;
-        if (!test.open() && (Math.abs(desired - appliedF) >= .15 || (desired == nominal && appliedF != nominal))) {
+        if (Math.abs(desired - appliedF) >= .15 || (desired == nominal && appliedF != nominal)) {
             gun.setTeleOpFlywheelFeedforward(desired, true);
             appliedF = desired;
         }
@@ -384,11 +384,9 @@ public abstract class RedNectarAuto extends OpMode {
             target = Constants.flywheelTargetTps(pose) + preloadTrimTps;
             aim(pose);
             Velocity v = drive.velocity();
-            boolean tipped = gun.isHiveCellTipped(true);
-            if (rapid || !test.open()) aligned &= validPose && Math.hypot(v.vx, v.vy) < 2
+            if (!test.open()) aligned &= validPose && Math.hypot(v.vx, v.vy) < 2
                     && Math.abs(v.omega) < Math.toRadians(4) && gun.isHiveCellUpright(true)
-                    && !tipped;
-            if (rapid) test.observePreloadTip(System.nanoTime(), gun.hiveFrameTimestamp(), tipped);
+                    && !gun.isHiveCellTipped(true);
         }
         boolean wasOpen = test.open();
         boolean wasDown = test.loaderDown();
@@ -578,7 +576,7 @@ public abstract class RedNectarAuto extends OpMode {
             }
         }
         if (!test.intakeRunning()) roller.stop();
-        else if (test.rapidTransfer()) roller.runCompetitionFeed(true, false, false, true);
+        else if (preload || test.rapidTransfer()) roller.runCompetitionFeed(true, false, false, true);
         else if (rapid) roller.runNectarPickup();
         else roller.setPowerGradual(1);
         telemetry.addData("Stage", stage);
