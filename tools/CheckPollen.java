@@ -7,6 +7,43 @@ public final class CheckPollen {
         if (!ok) throw new AssertionError(name);
     }
 
+    private static void checkTeleOp() {
+        PollenCounter counter = new PollenCounter();
+        int pickup = PollenCounter.teleOpDirection(true, false, false, false);
+        int idle = PollenCounter.teleOpDirection(false, false, false, false);
+        int waiting = PollenCounter.teleOpDirection(true, false, false, true);
+        int firing = PollenCounter.teleOpDirection(true, false, true, true);
+        check(pickup == 1 && idle == 0 && waiting == 0, "pickup, RT toggle and spin-up");
+        for (int i = 0; i < 4; i++) {
+            int start = i * 400;
+            counter.ramp(CLEAR, start, pickup);
+            counter.ramp(CLEAR, start + 100, pickup);
+            counter.ramp(BLOCKED, start + 120, pickup);
+            counter.ramp(BLOCKED, start + 150, pickup);
+            check(counter.estimate() == i + 1, "TeleOp pickup " + (i + 1));
+        }
+        counter.ramp(BLOCKED, 1400, idle);
+        counter.ramp(CLEAR, 1500, waiting);
+        check(counter.estimate() == 4, "preserve count while stopped or waiting to fire");
+        counter.ramp(UNKNOWN, 1600, firing);
+        check(counter.estimate() == 0, "first actual feed resets without a beam reading");
+        counter.ramp(CLEAR, 1650, waiting);
+        counter.ramp(CLEAR, 1750, waiting);
+        counter.ramp(BLOCKED, 1770, waiting);
+        counter.ramp(BLOCKED, 1790, waiting);
+        check(counter.estimate() == 0, "ignore exiting balls between pulses");
+        counter.ramp(UNKNOWN, 1800, firing);
+        counter.ramp(CLEAR, 1900, pickup);
+        counter.ramp(CLEAR, 2000, pickup);
+        counter.ramp(BLOCKED, 2020, pickup);
+        counter.ramp(BLOCKED, 2040, pickup);
+        check(counter.estimate() == 1, "first pickup after shooting");
+        counter.ramp(UNKNOWN, 2060, PollenCounter.teleOpDirection(false, true, true, false));
+        check(counter.estimate() == 0, "LT outtake");
+        check(PollenCounter.teleOpDirection(false, false, true, false) == 0, "open with rollers off");
+        check(PollenCounter.teleOpDirection(true, false, true, false) == -1, "manual feed");
+    }
+
     private static void checkFourthPickup(double amps, int speed, double fullAmps, int fullSpeed,
                                           int pauseMs) {
         PollenCounter p = new PollenCounter();
@@ -34,6 +71,7 @@ public final class CheckPollen {
     }
 
     public static void main(String[] args) {
+        checkTeleOp();
         checkFourthPickup(3.4, 1270, 4.3, 1160, 320);
         checkFourthPickup(6.0, 1000, 7.8, 780, 320);
         checkFourthPickup(3.4, 1270, 4.3, 1160, 700);

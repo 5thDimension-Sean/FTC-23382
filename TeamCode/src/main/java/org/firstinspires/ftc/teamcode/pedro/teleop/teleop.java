@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.pedro.teleop;
 
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
@@ -19,6 +20,9 @@ import org.firstinspires.ftc.teamcode.pedro.PairBlocker;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.TunerRunLog;
 import org.firstinspires.ftc.teamcode.pedro.FlywheelReadiness;
 import org.firstinspires.ftc.teamcode.pedro.PollenSequence;
+import org.firstinspires.ftc.teamcode.pedro.PollenCounter;
+import org.firstinspires.ftc.teamcode.pedro.IntakeCompression;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.RampSensor;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -50,6 +54,10 @@ public class teleop extends OpMode {
     private final FlywheelReadiness readiness = new FlywheelReadiness();
     private final AimField aimField = new AimField();
     private final PollenSequence sequence = new PollenSequence();
+    private RampSensor ramp;
+    private final PollenCounter pollen = new PollenCounter();
+    private final IntakeCompression compression = new IntakeCompression();
+    private final IntakeCompression.Battery pickupBattery = new IntakeCompression.Battery();
     private long nextTrackingLog;
     private final TunerRunLog trackingLog = new TunerRunLog("HiveTracking",
             "hub_ms", "x", "y", "heading_deg", "yaw_dps", "vx", "vy", "turret_cmd_deg", "range_in",
@@ -57,11 +65,15 @@ public class teleop extends OpMode {
             "left_amps", "right_amps", "enabled", "open", "cell", "tag_confirmed", "updates", "rejected",
             "frozen", "pose_ready", "faults", "zone_x", "zone_y", "shift_x", "right_deg", "turret_ready",
             "candidate_dx", "candidate_dy", "fresh_amps_ms", "settled", "fix_this_stop", "tag_grace",
-            "g1_ly", "g1_lx", "g1_rx", "drive_scale", "turn_scale");
+            "g1_ly", "g1_lx", "g1_rx", "drive_scale", "turn_scale",
+            "intake_direction", "early_D0", "hub2_D0", "sample_spacing_ms", "estimated_held",
+            "count_from_load", "events", "voltage_stable", "window_A", "window_tps",
+            "three_ball_A", "three_ball_tps", "shooting");
     private double candidateDx, candidateDy;
     private long lowSpeedSince;
     private double flywheelAmps;
     private static final long BATTERY_SAMPLE_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(250);
+    private static final long PICKUP_SAMPLE_NS = TimeUnit.MILLISECONDS.toNanos(100);
     private static final double HIVE_REFERENCE_AGREEMENT_IN = 3;
     private static final long TURRET_SETTLE_NS = TimeUnit.MILLISECONDS.toNanos(700);
     private static final long POSE_RESET_RETRY_NS = TimeUnit.MILLISECONDS.toNanos(500);
@@ -137,8 +149,11 @@ public class teleop extends OpMode {
     @Override
     public void init() {
         reducedFeed = false;
-        indicator.init(hardwareMap);
-        if (hiveTrial()) flower.init(hardwareMap);
+        indicator.init(hardwareMap, ShooterLight.OFF);
+        if (hiveTrial()) {
+            ramp = new RampSensor(hardwareMap);
+            flower.init(hardwareMap);
+        }
         pairBlocker = new PairBlocker(PairBlocker.Mode.RAPID);
         shotPrefs = hardwareMap.appContext.getSharedPreferences(
                 hiveTrial() ? "hiveFlightTrialV1" : "hiveShotCalibration", 0);
@@ -180,14 +195,16 @@ public class teleop extends OpMode {
 
         telemetry.addData("Team selection", Constants.selectedTeam);
         telemetry.addData("Chain loader start", "%.4f", loader.position());
-        telemetry.addData("Shooter RGB", indicator.status());
         if (hiveTrial()) {
+            telemetry.addData("Pollen RGB", indicator.status());
             flower.poll(); // Preview only, no drivetrain commands in INIT.
             telemetry.addData("Flower (green ID 1)", flower.status());
             if (gamepad2.dpadUpWasPressed()) pairBlocker.cycleMode();
             telemetry.addData("Fire mode (G2 D-pad Up during INIT)", pairBlocker.mode());
             if (gamepad2.aWasPressed()) reducedFeed = !reducedFeed;
             telemetry.addData("Pickup / paired feed (G2 A during INIT)", "%d TPS", intake.competitionFeedTps(reducedFeed));
+            telemetry.addData("Pollen count", !ramp.available() ? "Missing Expansion Hub 2"
+                    : reducedFeed ? "Beam only at 1300 TPS" : "Hub 2 D0 + compression");
         }
         telemetry.addData("Pose source", fieldPoseKnown ? "Auto field pose" : "Standalone");
         follower.localizer.update();
@@ -282,9 +299,19 @@ public class teleop extends OpMode {
                 }
             }
         }
-        if (intakeRunning && !outtakeRunning) intake.sampleForwardCurrent(now);
         boolean manualBlockerOpen = gamepad2.left_trigger_pressed;
         boolean blockerRequested = manualBlockerOpen || (blockerToggledOpen && !gamepad2.left_bumper);
+        // Sample on both sides of the control loop to catch brief D0 crossings.
+        boolean pickup = hiveTrial() && ramp.available() && intakeRunning && !outtakeRunning
+                && !shootingEnabled && !blockerRequested;
+        PollenCounter.Reading early = PollenCounter.Reading.UNKNOWN;
+        long earlyMs = -1;
+        if (pickup) {
+            early = ramp.read();
+            earlyMs = SystemClock.elapsedRealtime();
+            RampSensor.observe(pollen, early, earlyMs, 1, intake, pickupBattery.stable(earlyMs), true);
+        }
+        if (intakeRunning && !outtakeRunning && !pickup) intake.sampleForwardCurrent(now);
 
         follower.update();
         Pose current = follower.pose();
@@ -683,7 +710,7 @@ public class teleop extends OpMode {
             telemetry.addData("Aim after stop", frozen ? "Burst lock"
                     : guard.refreshed() ? "Updated" : "Odometry fallback");
         }
-        intake.sampleVelocity(now);
+        if (!pickup) intake.sampleVelocity(now);
         boolean tagReady = turret.tagAllowsFeed(automaticBurst, audienceSide, now);
         boolean validTrial = trial != null && tagReady
                 && Double.isFinite(velocity.omega) && (!calibrating || chassisStill());
@@ -709,8 +736,6 @@ public class teleop extends OpMode {
         automaticBurst = shooting;
         boolean blockerOpen = outtakeRunning || manualBlockerOpen || (blockerRequested && (!shootingEnabled || shooting));
         turret.moveBlocker(blockerOpen ? "open" : "close");
-        indicator.show(ShooterLight.status(shooting));
-        telemetry.addData("Shooter RGB", indicator.status());
         updateBlockerRumble(blockerOpen, now);
 
         // Rapid feed stays slow through spin-up, firing and flywheel recovery.
@@ -718,6 +743,7 @@ public class teleop extends OpMode {
                 intake.leftCurrentAmps() + intake.rightCurrentAmps(), intake.currentSampleAgeMs(), now);
         if (hiveTrial()) {
             intake.runCompetitionFeed(intakeRunning, outtakeRunning, reducedFeed, rapidFeed);
+            if (pickup) intake.samplePickup(System.nanoTime(), true);
         } else if (sequence.stacked() && !blockerOpen) {
             intake.holdStack();
         } else {
@@ -827,11 +853,26 @@ public class teleop extends OpMode {
         telemetry.addData("G2 RS turret command", "%s %+.1f deg / %.4f", turretMode,
                 turret.commandedAngleDegrees(), turret.turretServo.getPosition());
         boolean monitoringFeed = flywheelTarget > 0 && (autoFeed || blockerOpen);
-        boolean fresh = reportBatteryVoltage(monitoringFeed);
+        boolean fresh = reportBatteryVoltage(monitoringFeed, pickup);
         if (fresh && monitoringFeed) {
             intake.sampleVelocityNow(now);
         }
         if (hiveTrial()) {
+            int direction = PollenCounter.teleOpDirection(intakeRunning, outtakeRunning, blockerOpen, shootingEnabled);
+            long motorMs = SystemClock.elapsedRealtime();
+            compression.update(motorMs, pickup && direction > 0,
+                    intake.targetTicksPerSecond(), intake.leftTicksPerSecond(), intake.rightTicksPerSecond(),
+                    intake.leftCurrentAmps() + intake.rightCurrentAmps(), intake.currentSampleAgeMs(),
+                    pickupBattery.stable(motorMs), pollen.estimate() == 3);
+            PollenCounter.Reading beam = direction < 0 ? PollenCounter.Reading.UNKNOWN : ramp.read();
+            long sampleMs = SystemClock.elapsedRealtime();
+            boolean stable = pickupBattery.stable(sampleMs);
+            RampSensor.observe(pollen, beam, sampleMs, direction, intake, pickup && stable, true);
+            pollen.observeCompression(compression, beam);
+            boolean missing = direction >= 0 && beam == PollenCounter.Reading.UNKNOWN;
+            indicator.show(missing ? ShooterLight.OFF : ShooterLight.inventory(pollen.estimate()));
+            telemetry.addData("Pollen held", "%d / 4  %s%s", pollen.estimate(), indicator.status(),
+                    missing ? " (D0 unavailable)" : pollen.fromLoad() ? " (compression)" : "");
             trackingLog.record(false, System.currentTimeMillis(), fieldPose.x(), fieldPose.y(),
                     Math.toDegrees(fieldPose.heading()), Math.toDegrees(velocity.omega), velocity.vx, velocity.vy,
                     turret.commandedAngleDegrees(), distance, flywheelTarget, flywheelVelocity,
@@ -843,7 +884,11 @@ public class teleop extends OpMode {
                     zoneKnown ? zoneY : Double.NaN, trialShift, Math.toDegrees(rightHeading),
                     turretReady ? 1 : 0, candidateDx, candidateDy, intake.currentSampleAgeMs(),
                     settled ? 1 : 0, guard.refreshed() ? 1 : 0, tagGrace ? 1 : 0,
-                    leftY, leftX, rightX, driveScale, turnScale);
+                    leftY, leftX, rightX, driveScale, turnScale,
+                    outtakeRunning ? -1 : intakeRunning ? 1 : 0, RampSensor.raw(early), RampSensor.raw(beam),
+                    earlyMs < 0 ? -1 : sampleMs - earlyMs, pollen.estimate(), pollen.fromLoad() ? 1 : 0,
+                    pollen.arrivals(), stable ? 1 : 0, compression.amps(), compression.speed(),
+                    pollen.referenceAmps(), pollen.referenceSpeed(), shooting ? 1 : 0);
             telemetry.addData("Tracking file", trackingLog.status());
         }
         if ((now >= nextTrackingLog || fresh) && (flywheelTarget > 0 || manualBlockerOpen || Math.abs(velocity.omega) > 0.2)) {
@@ -933,9 +978,9 @@ public class teleop extends OpMode {
         telemetry.addData("Pinpoint pod counts", "%d / %d", pinpoint.getEncoderX(), pinpoint.getEncoderY());
     }
 
-    private boolean reportBatteryVoltage(boolean monitoringFeed) {
+    private boolean reportBatteryVoltage(boolean monitoringFeed, boolean pickup) {
         long now = System.nanoTime();
-        long interval = monitoringFeed ? FEED_SAMPLE_NS : BATTERY_SAMPLE_INTERVAL_NS;
+        long interval = monitoringFeed ? FEED_SAMPLE_NS : pickup ? PICKUP_SAMPLE_NS : BATTERY_SAMPLE_INTERVAL_NS;
         boolean fresh = lastBatterySampleAt == 0 || now - lastBatterySampleAt >= interval;
         if (fresh) {
             flywheelAmps = turret.flywheelCurrentAmps();
@@ -947,6 +992,7 @@ public class teleop extends OpMode {
                 }
             }
             batteryVoltage = Double.isFinite(voltage) ? voltage : Double.NaN;
+            if (hiveTrial()) pickupBattery.sample(SystemClock.elapsedRealtime(), batteryVoltage);
             if (Double.isFinite(batteryVoltage)) minimumVoltage = Math.min(minimumVoltage, batteryVoltage);
             lastBatterySampleAt = now;
         }

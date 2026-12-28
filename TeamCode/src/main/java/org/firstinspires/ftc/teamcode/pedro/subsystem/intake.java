@@ -116,8 +116,8 @@ public class intake {
         readCurrent();
     }
 
-    /** Paired speed and load samples for the compression diagnostic only. */
-    public void sampleDiagnostic(long now, boolean forward) {
+    /** Paired speed and load readings for the pickup counter and its diagnostic. */
+    public void samplePickup(long now, boolean forward) {
         if (now < nextCurrentSampleAt) return;
         nextCurrentSampleAt = now + TimeUnit.MILLISECONDS.toNanos(20);
         sampleVelocityNow(now);

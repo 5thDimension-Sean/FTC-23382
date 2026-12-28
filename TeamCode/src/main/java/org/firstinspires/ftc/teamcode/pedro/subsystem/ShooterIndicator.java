@@ -11,11 +11,15 @@ public final class ShooterIndicator {
     private ShooterLight last;
 
     public void init(HardwareMap map) {
+        init(map, ShooterLight.GREEN);
+    }
+
+    public void init(HardwareMap map, ShooterLight initial) {
         light = map.tryGet(ServoImplEx.class, "rgb");
         last = null;
         if (light != null) {
             light.setPwmRange(new PwmControl.PwmRange(600, 2400));
-            show(ShooterLight.GREEN);
+            show(initial);
         }
     }
 

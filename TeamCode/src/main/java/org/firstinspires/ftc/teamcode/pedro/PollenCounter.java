@@ -31,6 +31,12 @@ public final class PollenCounter {
         if (visible > 0) lastSeen = ms;
     }
 
+    /** Hold the estimate during spin-up and between pulses. Reset when feed actually opens. */
+    public static int teleOpDirection(boolean intake, boolean reverse, boolean blockerOpen, boolean shootingEnabled) {
+        if (reverse || (intake && blockerOpen)) return -1;
+        return intake && !shootingEnabled ? 1 : 0;
+    }
+
     public void ramp(Reading reading, long ms, int direction) {
         ramp(reading, ms, direction, false);
     }
@@ -53,7 +59,7 @@ public final class PollenCounter {
     }
 
     public void ramp(Reading reading, long ms, int direction, boolean loaded, boolean passing) {
-        // Outtake is an explicit inventory reset, even if no ball crosses D0.
+        // Outtake and shot feed reset inventory even if no ball crosses D0.
         if (direction < 0) {
             resetLoad();
             rollingStack = false;

@@ -1,6 +1,6 @@
 package org.firstinspires.ftc.teamcode.pedro;
 
-/** Diagnostic load estimate at 1400 TPS. Never commands motors or changes inventory. */
+/** Pickup load estimate at 1400 TPS. Never commands motors or changes inventory. */
 public final class IntakeCompression {
     /** Avoid comparing current and velocity across a battery sag. Thresholds
      * are provisional until paired voltage and pickup logs are available. */
@@ -77,6 +77,9 @@ public final class IntakeCompression {
         totalSpeed += (left + right) / 2;
         samples++;
         if (ms - window < (measuringFourth ? 150 : 300)) return;
+        // A busy TeleOp loop can deliver only three readings in 150 ms.
+        // Give the fourth reading time to arrive without accepting sparse data.
+        if (measuringFourth && samples < 4 && ms - window < 250) return;
         amps = totalA / samples;
         speed = totalSpeed / samples;
         newWindow = true;

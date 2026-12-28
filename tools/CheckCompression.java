@@ -34,6 +34,19 @@ public final class CheckCompression {
         if (c.detected()) throw new AssertionError("reverse");
         for (int t = 3100; t < 4300; t += 20) c.update(t, true, 1400, 0, 0, 9, 0);
         if (c.detected()) throw new AssertionError("stall");
+        // TeleOp can run at 50 ms per loop while tracking the goal and driving.
+        c = new IntakeCompression();
+        int windows = 0;
+        for (int t = 0; t <= 1000; t += 50) {
+            c.update(t, true, 1400, 1160, 1180, 4.3, 4, true, true);
+            if (c.newWindow()) {
+                if (!c.detected()) throw new AssertionError("short TeleOp load window");
+                windows++;
+            }
+        }
+        if (windows < 3) throw new AssertionError("insufficient TeleOp samples");
+        c.update(1050, true, 1300, 1160, 1180, 4.3, 4, true, true);
+        if (c.sampling()) throw new AssertionError("reduced pickup must use the beam alone");
         System.out.println("Compression checks passed");
         for (String file : args) {
             List<String> rows = Files.readAllLines(Paths.get(file));
