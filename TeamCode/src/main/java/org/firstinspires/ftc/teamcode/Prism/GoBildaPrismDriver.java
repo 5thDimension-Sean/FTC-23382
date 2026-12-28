@@ -50,6 +50,14 @@ import java.util.concurrent.TimeUnit;
 public class GoBildaPrismDriver extends I2cDeviceSynchDevice<I2cDeviceSynchSimple>
         implements OpModeManagerNotifier.Notifications {
     private boolean startupChecked;
+    public boolean isBlueSelected() {
+        return preferences().getBoolean("blue", true);
+    }
+
+    private android.content.SharedPreferences preferences() {
+        return org.firstinspires.ftc.robotcore.internal.system.AppUtil.getDefContext()
+                .getSharedPreferences("prism_underglow", android.content.Context.MODE_PRIVATE);
+    }
 
     // The SDK initializes I2C devices lazily. Apply the underglow once per hardware map.
     @Override public void onOpModePreInit(OpMode mode) {
@@ -57,7 +65,7 @@ public class GoBildaPrismDriver extends I2cDeviceSynchDevice<I2cDeviceSynchSimpl
         startupChecked = true;
         try {
             mode.hardwareMap.get(GoBildaPrismDriver.class, "underglow");
-            showBlue();
+            showBlueWhiteFlow();
         } catch (RuntimeException e) {
             RobotLog.ee("PrismProbe", e, "Underbody lighting unavailable");
         }
@@ -66,15 +74,49 @@ public class GoBildaPrismDriver extends I2cDeviceSynchDevice<I2cDeviceSynchSimpl
     @Override public void onOpModePreStart(OpMode mode) {}
     @Override public void onOpModePostStop(OpMode mode) {}
 
-    public int showBlue() {
+    public int showUnderglow(boolean blue) {
         int id = getDeviceID();
         RobotLog.ii("PrismProbe", "%s device ID=%d (expected 3)", deviceClient.getConnectionInfo(), id);
         if (id == 3) {
             clearAllAnimations();
-            PrismAnimations.Solid blue = new PrismAnimations.Solid(Color.BLUE);
-            blue.setBrightness(100);
-            insertAndUpdateAnimation(LayerHeight.LAYER_0, blue);
-            RobotLog.ii("PrismProbe", "Blue sent at 100%% brightness, configured LED count=%d", getNumberOfLEDs());
+            PrismAnimations.Solid solid = new PrismAnimations.Solid(blue ? Color.BLUE : Color.PINK);
+            solid.setBrightness(100);
+            insertAndUpdateAnimation(LayerHeight.LAYER_0, solid);
+            if (blue != isBlueSelected()) preferences().edit().putBoolean("blue", blue).apply();
+            RobotLog.ii("PrismProbe", "%s sent at 100%% brightness, configured LED count=%d",
+                    blue ? "Blue" : "Pink", getNumberOfLEDs());
+        }
+        return id;
+    }
+
+    /** Smooth traveling blue-to-white wave across the underglow LEDs. */
+    public int showBlueWhiteFlow() {
+        int id = getDeviceID();
+        RobotLog.ii("PrismProbe", "%s device ID=%d (expected 3)", deviceClient.getConnectionInfo(), id);
+        if (id == 3) {
+            clearAllAnimations();
+            PrismAnimations.SineWave flow = new PrismAnimations.SineWave(
+                    Color.BLUE, Color.WHITE, 2200, 0.25f, 0.6f, Direction.Forward);
+            flow.setBrightness(100);
+            insertAndUpdateAnimation(LayerHeight.LAYER_0, flow);
+            RobotLog.ii("PrismProbe", "Blue-white flow sent at 100%% brightness, configured LED count=%d",
+                    getNumberOfLEDs());
+        }
+        return id;
+    }
+
+    /** Smooth traveling blue-to-pink wave across the underglow LEDs. */
+    public int showBluePinkFlow() {
+        int id = getDeviceID();
+        RobotLog.ii("PrismProbe", "%s device ID=%d (expected 3)", deviceClient.getConnectionInfo(), id);
+        if (id == 3) {
+            clearAllAnimations();
+            PrismAnimations.SineWave flow = new PrismAnimations.SineWave(
+                    Color.BLUE, Color.PINK, 2200, 0.25f, 0.6f, Direction.Forward);
+            flow.setBrightness(100);
+            insertAndUpdateAnimation(LayerHeight.LAYER_0, flow);
+            RobotLog.ii("PrismProbe", "Blue-pink flow sent at 100%% brightness, configured LED count=%d",
+                    getNumberOfLEDs());
         }
         return id;
     }
