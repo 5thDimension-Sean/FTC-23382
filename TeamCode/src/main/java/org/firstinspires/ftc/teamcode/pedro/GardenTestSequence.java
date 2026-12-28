@@ -50,7 +50,8 @@ public final class GardenTestSequence {
         lastTilt = now;
         if (++tiltFrames >= 3 && now - tiltStart >= 60_000_000L) parkForTip = true;
     }
-    private FlywheelReadiness readiness;
+    // The first wheel command runs on the same loop that enters PRELOAD.
+    private FlywheelReadiness readiness = new FlywheelReadiness();
     private long feedNs, lastFeedUpdate;
     private double rapidCommand, rapidTarget;
     private double pairedTarget;
@@ -451,9 +452,12 @@ public final class GardenTestSequence {
             emptySince = lastFlower = -1;
             emptySamples = 0;
         }
+        // Both firing modes must qualify again after each trip across the field.
+        if (next == Stage.FAR_SHOT || next == Stage.FLOWER_SHOT) {
+            readiness = new FlywheelReadiness();
+        }
         if (rapidVolley(next)) {
             pulses = 0; // Require fresh table aim after the paired preload.
-            readiness = new FlywheelReadiness();
             feedNs = 0;
             firstFeedAt = -1;
             lastFeedUpdate = now;

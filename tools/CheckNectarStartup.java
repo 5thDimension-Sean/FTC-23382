@@ -1,0 +1,48 @@
+import org.firstinspires.ftc.teamcode.pedro.GardenTestSequence;
+import static org.firstinspires.ftc.teamcode.pedro.GardenTestSequence.Stage.*;
+
+/** Replay the order of update and motor commands in RedNectarAuto.loop without hardware. */
+public class CheckNectarStartup {
+    private static void check(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+
+    private static void run(boolean rapid) {
+        GardenTestSequence auto = rapid ? GardenTestSequence.rapidTwoTip(0, 1400)
+                : new GardenTestSequence(0, true, 1400, true);
+        int openings = 0, gardenSince = -1;
+        for (int ms = 0; ms <= 5000; ms += 10) {
+            long now = ms * 1_000_000L;
+            boolean ready = ms >= 20;
+            boolean wasOpen = auto.open();
+            boolean garden = auto.stage() == FAR_SHOT;
+            double target = garden ? 1434 : 1540;
+            double speed = garden ? 1200 : ms < 100 ? 0 : ms < 300 ? 1400 : 1540;
+            auto.update(now, ready, ready, target, speed, true, true);
+            // The very first PRELOAD command is issued on the WAIT_PINPOINT transition.
+            double request = auto.shooting() || auto.stage() == CLEAR_SHOT ? target : auto.preSpinTps();
+            double command = auto.wheelCommand(request, speed, now);
+            check(Double.isFinite(command), "invalid wheel command");
+            if (!ready) check(command == 0 && auto.stage() == WAIT_PINPOINT, "early spin");
+            if (ms == 20) check(auto.stage() == PRELOAD && command > 0, "preload failed to start");
+            if (ms < 300) check(!auto.open(), "fed before spin-up");
+            if (!wasOpen && auto.open()) {
+                check(auto.stage() == PRELOAD, "reused preload readiness at low speed");
+                openings++;
+            }
+            if (garden && gardenSince < 0) gardenSince = ms;
+            if (garden && ms - gardenSince >= 800) {
+                check(auto.stage() == FAR_SHOT && openings == 4 && !auto.open(),
+                        "expected four preload pulses and a closed gate");
+                return;
+            }
+        }
+        throw new AssertionError("failed to reach garden shot in " + auto.stage());
+    }
+
+    public static void main(String[] args) {
+        run(true);
+        run(false);
+        System.out.println("Both Nectar autos passed startup, four preload pulses and garden requalification");
+    }
+}
