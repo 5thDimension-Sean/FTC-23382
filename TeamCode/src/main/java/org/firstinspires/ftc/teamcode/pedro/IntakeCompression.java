@@ -37,41 +37,59 @@ public final class IntakeCompression {
     private long start = -1, last = -1, window;
     private double totalA, totalSpeed, amps = Double.NaN, speed = Double.NaN;
     private int samples;
-    private boolean detected, newWindow;
+    private boolean detected, newWindow, measuringFourth, paused;
 
     public void update(long ms, boolean collecting, double target, double left, double right,
                        double current, long ageMs) {
+        update(ms, collecting, target, left, right, current, ageMs, true, false);
+    }
+
+    public void update(long ms, boolean collecting, double target, double left, double right,
+                       double current, long ageMs, boolean voltageStable, boolean threeHeld) {
         newWindow = false;
         if (!collecting || target != 1400 || ageMs < 0 || ageMs > 80 || !Double.isFinite(current)
-                || left < 500 || right < 500 || (last >= 0 && ms - last > 120)) {
+                || !Double.isFinite(left + right) || left < 500 || right < 500
+                || (last >= 0 && ms - last > 120)) {
             start = last = -1;
-            detected = false;
+            detected = paused = false;
             amps = speed = Double.NaN;
             return;
         }
         last = ms;
-        if (start < 0) {
-            start = ms;
-            window = ms + 250; // Ignore acceleration after reaching the pickup setpoint.
+        if (start < 0 || threeHeld != measuringFourth || paused || !voltageStable) {
+            if (start < 0) start = ms;
+            measuringFourth = threeHeld;
+            window = Math.max(start + 250, ms);
             samples = 0;
             totalA = totalSpeed = 0;
+            amps = speed = Double.NaN;
+            detected = false;
+        }
+        paused = threeHeld && !voltageStable;
+        if (!voltageStable) {
+            // Exclude readings during a sag. Keep the original motor startup time
+            // for the fourth ball so recovery doesn't incur a second spin-up delay.
+            if (!threeHeld) start = -1;
+            return;
         }
         if (ms < window) return;
         totalA += current;
         totalSpeed += (left + right) / 2;
         samples++;
-        if (ms - window < 300) return;
+        if (ms - window < (measuringFourth ? 150 : 300)) return;
         amps = totalA / samples;
         speed = totalSpeed / samples;
         newWindow = true;
         // Provisional thresholds from empty and loaded pickup logs.
-        detected = samples >= 4 && amps >= 2.15 && speed < 1360 && speed >= 800;
+        detected = samples >= 4 && amps >= 2.15 && speed < 1360 && speed >= (measuringFourth ? 700 : 800);
         totalA = totalSpeed = 0;
         samples = 0;
         window = ms;
     }
 
     public boolean newWindow() { return newWindow; }
+    public boolean paused() { return paused; }
+    public boolean sampling() { return start >= 0; }
     public boolean detected() { return detected; }
     public double amps() { return amps; }
     public double speed() { return speed; }

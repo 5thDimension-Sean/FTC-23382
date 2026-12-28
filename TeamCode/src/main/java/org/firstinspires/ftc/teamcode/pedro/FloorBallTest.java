@@ -53,7 +53,7 @@ public class FloorBallTest extends LinearOpMode {
                 "blocker_command", "attempt", "target_tps", "left_tps", "right_tps",
                 "left_A", "right_A", "current_age_ms", "driver_held",
                 "compression", "window_A", "window_tps", "camera_enabled", "count_from_load", "early_D0", "sample_spacing_ms",
-                "battery_V", "minimum_V", "voltage_stable");
+                "battery_V", "minimum_V", "voltage_stable", "three_ball_A", "three_ball_tps");
         long nextBatteryMs = 0;
         IntakeCompression compression = new IntakeCompression();
         HuskyLens camera = useCamera() ? hardwareMap.tryGet(HuskyLens.class, "husky") : null;
@@ -147,9 +147,10 @@ public class FloorBallTest extends LinearOpMode {
                         rollers.sampleDiagnostic(now, forward);
                     }
                     long motorMs = SystemClock.elapsedRealtime();
-                    compression.update(motorMs, forward && !blockerOpen && battery.stable(motorMs),
+                    compression.update(motorMs, forward && !blockerOpen,
                             rollers.targetTicksPerSecond(), rollers.leftTicksPerSecond(), rollers.rightTicksPerSecond(),
-                            rollers.leftCurrentAmps() + rollers.rightCurrentAmps(), rollers.currentSampleAgeMs());
+                            rollers.leftCurrentAmps() + rollers.rightCurrentAmps(), rollers.currentSampleAgeMs(),
+                            battery.stable(motorMs), !useCamera() && counter.estimate() == 3);
                     telemetry.addData("Compression", "%s  %.2f A  %.0f TPS",
                             compression.detected() ? "LOADED" : "Unconfirmed", compression.amps(), compression.speed());
                     telemetry.addData("Pickup attempts (G1 Triangle)", attempts);
@@ -200,7 +201,8 @@ public class FloorBallTest extends LinearOpMode {
                         forward ? rollers.rightCurrentAmps() : Double.NaN, rollers.currentSampleAgeMs(), held,
                         compression.detected() ? 1 : 0, compression.amps(), compression.speed(), useCamera() ? 1 : 0,
                         counter.fromLoad() ? 1 : 0, early, earlyMs < 0 ? -1 : sampleMs - earlyMs,
-                        battery.volts(), battery.minimum(), battery.stable(sampleMs) ? 1 : 0);
+                        battery.volts(), battery.minimum(), battery.stable(sampleMs) ? 1 : 0,
+                        counter.referenceAmps(), counter.referenceSpeed());
                 telemetry.addData("Pollen log", log.status());
                 telemetry.update();
                 sleep(!useCamera() && forward ? 2 : 10);

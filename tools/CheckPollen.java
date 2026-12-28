@@ -7,7 +7,36 @@ public final class CheckPollen {
         if (!ok) throw new AssertionError(name);
     }
 
+    private static void checkFourthPickup(double amps, int speed, double fullAmps, int fullSpeed,
+                                          int pauseMs) {
+        PollenCounter p = new PollenCounter();
+        IntakeCompression motor = new IntakeCompression();
+        int recovery = 2700 + pauseMs;
+        for (int ms = 0; ms <= recovery + 600; ms += 10) {
+            boolean stable = ms < 2700 || ms >= recovery;
+            boolean gap = ms < 1350 && ms % 600 < 150;
+            // The stack can shift off the beam during the voltage dip.
+            PollenCounter.Reading beam = gap || (ms >= recovery - 80 && ms < recovery - 40) ? CLEAR : BLOCKED;
+            // One complete high-load window before the pause must not carry over.
+            int tps = ms < 1350 ? 1300 : ms < 2430 ? speed : fullSpeed;
+            double current = ms < 1350 ? 2.5 : ms < 2430 ? amps : fullAmps;
+            motor.update(ms, true, 1400, tps, tps, current, 0, stable, p.estimate() == 3);
+            p.ramp(beam, ms, 1);
+            p.observeCompression(motor, beam);
+            if (ms == 2400) check(Math.abs(p.referenceAmps() - amps) < 0.01, "three-ball reference");
+            if (ms >= 1400 && ms < recovery + 300) check(p.estimate() == 3, "expected blue at " + ms);
+            if (ms == recovery + 300 && pauseMs < 600)
+                check(p.estimate() == 4 && p.fromLoad(), "two fresh windows after a brief sag");
+        }
+        if (pauseMs >= 600) check(p.estimate() == 3, "discard reference after prolonged sag");
+        p.ramp(CLEAR, recovery + 610, -1);
+        check(p.estimate() == 0 && Double.isNaN(p.referenceAmps()), "clear load on outtake");
+    }
+
     public static void main(String[] args) {
+        checkFourthPickup(3.4, 1270, 4.3, 1160, 320);
+        checkFourthPickup(6.0, 1000, 7.8, 780, 320);
+        checkFourthPickup(3.4, 1270, 4.3, 1160, 700);
         check(PollenCounter.candidate(4, 4, 24, 20), "round yellow");
         check(!PollenCounter.candidate(2, 4, 24, 20), "other ID");
         check(!PollenCounter.candidate(4, 4, 40, 10), "stripe");
@@ -138,7 +167,7 @@ public final class CheckPollen {
             boolean heavy = ms >= 4800 || (ms >= 3500 && ms < 3700);
             int speed = heavy ? 1040 : 1140;
             missed.ramp(BLOCKED, ms, 1);
-            load.update(ms, true, 1400, speed, speed, heavy ? 4.9 : 4.1, 0);
+            load.update(ms, true, 1400, speed, speed, heavy ? 4.9 : 4.1, 0, true, missed.estimate() == 3);
             missed.observeCompression(load, BLOCKED);
             if (ms < 5000) check(missed.estimate() == 3, "stack or brief pressure");
         }
@@ -155,7 +184,7 @@ public final class CheckPollen {
                 boolean fourth = ms >= 4800;
                 int speed = fourth ? 1030 : 1130;
                 rolling.ramp(beam, ms, 1, true, true);
-                motor.update(ms, true, 1400, speed, speed, fourth ? 4.9 : 3.9, 0);
+                motor.update(ms, true, 1400, speed, speed, fourth ? 4.9 : 3.9, 0, true, rolling.estimate() == 3);
                 rolling.observeCompression(motor, beam);
                 if (ms >= 1800 && ms < 4800) check(rolling.estimate() == 3, "rolling stack");
             }

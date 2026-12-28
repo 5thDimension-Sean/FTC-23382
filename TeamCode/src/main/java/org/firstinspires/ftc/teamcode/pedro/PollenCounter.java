@@ -17,6 +17,8 @@ public final class PollenCounter {
     private long firstPickupMs = -1;
     private boolean rollingStack;
     private double stackAmps, stackSpeed;
+    private int referenceWindows;
+    private long pauseSince = -1;
     private long ignoreBeamUntil = -1;
     private boolean fromLoad;
 
@@ -128,15 +130,25 @@ public final class PollenCounter {
 
     private void resetLoad() {
         firstWindows = fourthWindows = stackWindows = 0;
+        pauseSince = -1;
+        referenceWindows = 0;
         stackAmps = stackSpeed = 0;
     }
 
-    /** Call after ramp(). Use distinct 300 ms windows, never repeated samples of one window. */
+    /** Call once after the last ramp sample in each loop. */
     public void observeCompression(IntakeCompression load, Reading reading) {
         if (estimate == 3 && firstPickupMs >= 0 && lastSample - firstPickupMs < 1000) {
             rollingStack = true;
         }
-        if (reading == Reading.UNKNOWN || !load.detected()) {
+        if (reading == Reading.UNKNOWN || !load.sampling()) {
+            resetLoad();
+            return;
+        }
+        if (estimate == 3) {
+            observeFourth(load);
+            return;
+        }
+        if (!load.detected()) {
             resetLoad();
             return;
         }
@@ -152,6 +164,7 @@ public final class PollenCounter {
                 fromLoad = true;
                 stackAmps = load.amps();
                 stackSpeed = load.speed();
+                referenceWindows = 1;
             }
             return;
         }
@@ -163,25 +176,59 @@ public final class PollenCounter {
                 fromLoad = true;
                 ignoreBeamUntil = lastSample + 500; // Suppress a late crossing by the same ball.
             }
-        } else if (estimate == 3 && (rollingStack || sustainedOccupancy())) {
-            // A fixed current threshold cannot distinguish three from four.
-            // Learn the compressed three-ball stack, then require a second load step.
-            if (load.amps() >= 3.5 && load.amps() < 4.5 && load.speed() >= 1100) {
-                stackAmps = load.amps();
-                stackSpeed = load.speed();
-            }
-            boolean step = stackAmps > 0 && load.amps() >= Math.max(4.6, stackAmps + 0.55)
-                    && load.speed() <= Math.min(1080, stackSpeed - 65);
-            fourthWindows = step ? fourthWindows + 1 : 0;
-            if (fourthWindows >= 2) {
-                estimate = 4;
-                fromLoad = true;
-            }
-        } else {
-            fourthWindows = 0;
         }
     }
 
+    private void observeFourth(IntakeCompression load) {
+        // Never confirm through a voltage change. A short pause can keep the
+        // three-ball reference, but both confirmation windows must be fresh.
+        if (load.paused()) {
+            if (pauseSince < 0) pauseSince = lastSample;
+            if (lastSample - pauseSince >= 600) resetLoad();
+            fourthWindows = 0;
+            return;
+        }
+        if (pauseSince >= 0 && lastSample - pauseSince >= 600) resetLoad();
+        pauseSince = -1;
+        if (!load.newWindow()) return;
+        if (!load.detected() || load.amps() < 3.0) {
+            resetLoad();
+            return;
+        }
+        // Establish the stack first. A sideways fourth ball can briefly clear
+        // D0, so it shouldn't force another 500 ms wait after that.
+        if (referenceWindows < 2 && !rollingStack && !sustainedOccupancy()) return;
+        double amps = load.amps(), speed = load.speed();
+        // Learn the actual three-ball load, including tightly compressed stacks.
+        // Require two similar windows before using it as a reference.
+        if (referenceWindows == 0 || (referenceWindows == 1
+                && (Math.abs(amps - stackAmps) > 0.45 || Math.abs(speed - stackSpeed) > 55))) {
+            stackAmps = amps;
+            stackSpeed = speed;
+            referenceWindows = 1;
+            return;
+        }
+        double rise = amps - stackAmps, drop = stackSpeed - speed;
+        if (referenceWindows >= 2 && rise >= Math.max(0.6, stackAmps * 0.15)
+                && drop >= 65 && amps >= 4.0) {
+            if (++fourthWindows >= 2) {
+                estimate = 4;
+                fromLoad = true;
+            }
+            return;
+        }
+        fourthWindows = 0;
+        // Follow slow drift without folding the start of a new pickup into the reference.
+        if (referenceWindows == 1 || (rise < 0.4 && drop < 45)) {
+            double fraction = referenceWindows == 1 ? 0.5 : 0.15;
+            stackAmps += fraction * rise;
+            stackSpeed -= fraction * drop;
+            referenceWindows = 2;
+        }
+    }
+
+    public double referenceAmps() { return referenceWindows == 2 ? stackAmps : Double.NaN; }
+    public double referenceSpeed() { return referenceWindows == 2 ? stackSpeed : Double.NaN; }
     public boolean fromLoad() { return fromLoad; }
 
     public boolean sustainedOccupancy() {
