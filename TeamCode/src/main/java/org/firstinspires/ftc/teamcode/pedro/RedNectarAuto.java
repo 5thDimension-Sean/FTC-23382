@@ -41,7 +41,7 @@ public abstract class RedNectarAuto extends OpMode {
     private long nextBattery;
     private double volts = Double.NaN, appliedF = Constants.TURRET_FLYWHEEL_KF;
     private Path exitFlower, park, squareUp, leftApproach, leftIntake, leftShot;
-    private Path garden, backUp, reenter, cross, gardenRetreat, flower, flowerBack, flowerReturn;
+    private Path garden, backUp, reenter, cross, flower, flowerBack, flowerReturn;
     private boolean retryEnabled;
     private long nextSample, nextAimLog;
     private long nextShotLog, nextDriveLog, brakeStarted;
@@ -81,8 +81,6 @@ public abstract class RedNectarAuto extends OpMode {
         // that can repeatedly request less than breakaway power. Cap speed instead.
         garden = route[0];
         cross = route[1].with(Constants.foresightConfig.maxPathSpeed.at(1.0));
-        gardenRetreat = Paths.line(route[1].endPose(), new Pose(37, 120.25, Math.PI / 2))
-                .constant(Math.PI / 2).with(Constants.foresightConfig.maxPathSpeed.at(.45));
         squareUp = route[2];
         flower = route[3];
         leftIntake = route[4]; // Forward speed is capped per update, including the return.
@@ -150,7 +148,6 @@ public abstract class RedNectarAuto extends OpMode {
             case BACK_UP: return backUp;
             case REENTER: return reenter;
             case CROSS: return cross;
-            case GARDEN_RETREAT: return gardenRetreat;
             case SQUARE_UP: return squareUp;
             case LEFT_APPROACH: return leftApproach;
             case LEFT_SHOT_RETURN: return leftShot;
