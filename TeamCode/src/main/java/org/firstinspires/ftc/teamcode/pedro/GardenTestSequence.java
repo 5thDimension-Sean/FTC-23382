@@ -114,7 +114,7 @@ public final class GardenTestSequence {
     // Use the same tolerance for arrival, shooting and clearance before the flower.
     public boolean nearGoal(double distance, double headingDeg) {
         if (rapid && (stage == Stage.FLOWER_IN || stage == Stage.FLOWER_RETURN))
-            return distance <= .75 && Math.abs(headingDeg) <= 4;
+            return distance <= 1.5 && Math.abs(headingDeg) <= 4;
         if (rapid && left && (stage == Stage.LEFT_SHOT_RETURN || stage == Stage.FLOWER_SHOT))
             return distance <= ARRIVAL_IN && Math.abs(headingDeg) <= 4;
         boolean crossing = stage == Stage.LEFT_SHOT_RETURN || (left && stage == Stage.FLOWER_SHOT) || stage == Stage.CROSS || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
@@ -423,9 +423,9 @@ public final class GardenTestSequence {
                 : stage == Stage.FAR_SHOT ? gardenShotTps(range, x, y) : flowerShotTps(range, x, y);
         if (!rapidVolley(stage) || base <= 0) return base;
         double transferBoost = ShotTable.rapidFeedBoost(range, true, x, y);
-        // The ground garden volley overshot on the current field shot. Remove
-        // the transfer boost and lower the table target by another 10 TPS.
-        return stage == Stage.FAR_SHOT ? base + transferBoost - 30 : base + transferBoost;
+        // The garden volley still flew long after the earlier reduction. Keep
+        // the measured tag correction and lower only its wheel target further.
+        return stage == Stage.FAR_SHOT ? base + transferBoost - 50 : base + transferBoost;
     }
 
     // The final safety volley is time-limited even if recovery interrupts it.

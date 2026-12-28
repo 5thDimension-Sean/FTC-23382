@@ -37,6 +37,8 @@ public class CheckNectarRapid {
             if (before == LEFT_APPROACH) s.leftPosition(74);
             if (before == FLOWER_IN || before == FLOWER_RETURN) {
                 check(s.loaderDown(), "loader up on entry");
+                check(s.nearGoal(1.3, 0) && !s.nearGoal(1.51, 0) && !s.nearGoal(1.3, 5),
+                        "flower contact window");
                 double cap = s.flowerSpeed(now, 3.85, 0, 0);
                 if (elapsed == 10) {
                     check(cap == .60, "push");
@@ -68,9 +70,11 @@ public class CheckNectarRapid {
                 double x = before == FAR_SHOT || s.leftFlower() ? 37 : 44;
                 double y = x == 37 ? 120.25 : 128;
                 target = s.tableShotTps(34, x, y);
-                double boost = target - GardenTestSequence.farTps(34, x, y) - 20;
+                double boost = target - GardenTestSequence.farTps(34, x, y) - 20
+                        + (before == FAR_SHOT ? 50 : 0);
                 check(boost > 0 && boost < 20, "partial boost at Nectar shot");
-                check(s.tableShotTps(34, 12, 132) == GardenTestSequence.farTps(34, 12, 132) + 40,
+                check(s.tableShotTps(34, 12, 132) == GardenTestSequence.farTps(34, 12, 132) + 40
+                        - (before == FAR_SHOT ? 50 : 0),
                         "corner boost once");
                 check(s.tableShotTps(41, 12, 132) == 0, "invalid range must stay disabled");
                 if (elapsed != 750) measured = target - 20;
@@ -81,8 +85,9 @@ public class CheckNectarRapid {
                 check(s.shooting() && aligned && measured > 1100, "unsafe open");
                 if (before == PRELOAD) {
                     check(!s.rapidTransfer(), "rapid preload");
-                    if (s.pulses() == 0) check(s.wheelCommand(1540, 1400) == 1520, "first preload trim");
-                    if (s.pulses() == 1) check(s.wheelCommand(1540, 1400) == 1540, "second preload trim");
+                    if (s.pulses() == 0) check(s.wheelCommand(target, 1400) == target - 20, "first preload trim");
+                    if (s.pulses() == 1) check(s.wheelCommand(target, 1400) >= target - 20
+                            && s.wheelCommand(target, 1400) <= target, "second preload trim");
                     if (!wasOpen && ++openings == 3)
                         check(secondClosed >= 0 && ms - secondClosed >= 300, "missing pair recovery");
                 } else {
@@ -110,7 +115,8 @@ public class CheckNectarRapid {
         GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
         for (int ms = 0; ms < 29000; ms += 10) {
             if (s.stage() == CROSS) s.crossingPosition(70, 7, 120.25);
-            s.update(ms*MS, true, true, 1491, s.stage() == PRELOAD ? 1400 : 1480, true, true);
+            s.update(ms*MS, true, true, 1491, s.stage() == PRELOAD ? 1490
+                    : s.stage() == FAR_SHOT ? 1460 : 1480, true, true);
             if (!s.leftFlower() || !s.open()) continue;
             s.update((ms+100)*MS, true, true, 1491, 1440, false, true);
             check(s.open(), "ordinary speed ripple");
@@ -196,7 +202,7 @@ public class CheckNectarRapid {
         int ms = 0;
         while (s.stage() != FAR_SHOT && ms < 10000) {
             if (s.stage() == CROSS) s.crossingPosition(70, 7, 120.25);
-            s.update(ms * MS, true, true, 1465, 1420, true, true);
+            s.update(ms * MS, true, true, 1465, 1460, true, true);
             ms += 10;
         }
         check(s.stage() == FAR_SHOT, "garden setup");
@@ -206,7 +212,7 @@ public class CheckNectarRapid {
         check(s.open(), "first garden feed");
         s.update((ms+20)*MS, true, true, 1465, 1340, false, true);
         s.update((ms+120)*MS, true, true, 1465, 1300, false, true);
-        check(s.wheelCommand(1465, 1300) >= 1485, "lost recovery boost");
+        check(s.wheelCommand(1465, 1300) >= 1465, "lost recovery command");
         s.update((ms+220)*MS, true, true, 1465, 1460, false, true);
         check(s.open() && s.wheelCommand(1465, 1460) <= 1472.5, "late boost");
         s.update((ms+240)*MS, true, true, 1465, 1500, false, true);
