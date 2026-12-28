@@ -118,8 +118,13 @@ public final class GardenTestSequence {
     // The table volley uses the measured pivot and tag trim, not the nominal endpoint.
     // Use the same tolerance for arrival, shooting and clearance before the flower.
     public boolean nearGoal(double distance, double headingDeg) {
-        if (rapid && (stage == Stage.FLOWER_IN || stage == Stage.FLOWER_RETURN))
+        if (rapid && stage == Stage.FLOWER_IN)
             return distance <= 1.5 && Math.abs(headingDeg) <= 4;
+        // The aggressive retry aims 0.5 in farther into the top flower
+        // (0.75 in for the left flower). Keep a little margin for the short
+        // contact push so a near-arrival doesn't route straight to EXIT_FLOWER.
+        if (rapid && stage == Stage.FLOWER_RETURN)
+            return distance <= 2.0 && Math.abs(headingDeg) <= 4;
         if (rapid && left && (stage == Stage.LEFT_SHOT_RETURN || stage == Stage.FLOWER_SHOT))
             return distance <= ARRIVAL_IN && Math.abs(headingDeg) <= 4;
         boolean crossing = stage == Stage.LEFT_SHOT_RETURN || (left && stage == Stage.FLOWER_SHOT) || stage == Stage.CROSS || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
