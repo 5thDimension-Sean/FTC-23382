@@ -9,6 +9,7 @@ import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.util.RobotLog;
 
+import org.firstinspires.ftc.teamcode.pedro.subsystem.ShooterIndicator;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.loader;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.nectarSensors;
@@ -45,6 +46,7 @@ public abstract class Audience3Tip extends OpMode {
 
     private final intake roller = new intake();
     private final loader triangle = new loader();
+    private final ShooterIndicator indicator = new ShooterIndicator();
     private final turret gun = new turret();
     private final AimField aimField = new AimField();
     private final nectarSensors balls = new nectarSensors();
@@ -72,6 +74,7 @@ public abstract class Audience3Tip extends OpMode {
         triangle.init(hardwareMap);
         balls.init(hardwareMap);
         gun.init(hardwareMap);
+        indicator.init(hardwareMap);
         gun.moveBlocker("close");
         gun.useTeleOpFlywheelGains(true);
         initialized = true;
@@ -79,6 +82,7 @@ public abstract class Audience3Tip extends OpMode {
 
     @Override public void init_loop() {
         flowerAlign.preview(this);
+        telemetry.addData("Shooter RGB", indicator.status());
         drive.localizer.update();
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         // Pinpoint may still be recalibrating. Use the known start placement
@@ -113,6 +117,7 @@ public abstract class Audience3Tip extends OpMode {
 
     private void begin(int next, double t) {
         gun.moveBlocker("close");
+        indicator.show(ShooterLight.GREEN);
         feeding = false;
         shooter.close(System.nanoTime());
         step = next;
@@ -291,6 +296,8 @@ public abstract class Audience3Tip extends OpMode {
             feeding = open;
         }
         gun.moveBlocker(open ? "open" : "close");
+        indicator.show(ShooterLight.status(open));
+        telemetry.addData("Shooter RGB", indicator.status());
         stack.observe(!open, roller.leftCurrentAmps()+roller.rightCurrentAmps(),
                 roller.currentSampleAgeMs(), now);
         if (stack.stacked() && !open) roller.holdStack();
@@ -319,6 +326,7 @@ public abstract class Audience3Tip extends OpMode {
             drive.drivetrain.stop(true);
         }
         roller.stop();
+        indicator.show(ShooterLight.OFF);
         if (initialized) {
             gun.moveBlocker("close");
             gun.setFlywheelVelocity(0);

@@ -137,7 +137,7 @@ public class teleop extends OpMode {
     @Override
     public void init() {
         reducedFeed = false;
-        if (hiveTrial()) indicator.init(hardwareMap);
+        indicator.init(hardwareMap);
         if (hiveTrial()) flower.init(hardwareMap);
         pairBlocker = new PairBlocker(PairBlocker.Mode.RAPID);
         shotPrefs = hardwareMap.appContext.getSharedPreferences(
@@ -180,7 +180,7 @@ public class teleop extends OpMode {
 
         telemetry.addData("Team selection", Constants.selectedTeam);
         telemetry.addData("Chain loader start", "%.4f", loader.position());
-        if (hiveTrial()) telemetry.addData("Shooter RGB", indicator.status());
+        telemetry.addData("Shooter RGB", indicator.status());
         if (hiveTrial()) {
             flower.poll(); // Preview only, no drivetrain commands in INIT.
             telemetry.addData("Flower (green ID 1)", flower.status());
@@ -631,7 +631,18 @@ public class teleop extends OpMode {
             baseShotTarget = spinTarget;
         }
         double flywheelVelocity = turret.getFlywheelVelocity();
+        Pose fieldPivot = poseReady && zoneKnown && confirmedFrame ? Constants.turretPivot(zonePose) : null;
+        boolean corner = fieldPivot != null && PairBlocker.inCorner(fieldPivot.x(), fieldPivot.y());
+        boolean pairedFire = hiveTrial() && pairBlocker.select(
+                poseReady && confirmedFrame ? pivotDistance : Double.NaN, corner, automaticBurst, now);
         double nominal = Math.max(0, baseShotTarget + flywheelTrimTps);
+        boolean shotRequested = !outtakeRunning && shootingEnabled && blockerRequested && intakeRunning && nominal > 0;
+        boolean rapidFeed = hiveTrial() && !pairedFire && shotRequested && !manualBlockerOpen;
+        if (rapidFeed && trial != null && !calibrating) {
+            double boost = ShotTable.rapidFeedBoost(trial.distance, zoneKnown, zoneX, zoneY);
+            nominal += boost;
+            telemetry.addData("Rapid feed boost (TPS)", "+%.1f", boost);
+        }
         if (!shootingEnabled || !intakeRunning || calibrating) readiness.resetFirstShot();
         boolean stageBurst = hiveTrial() && intakeRunning && !calibrating && trial != null
                 && !outtakeRunning && !manualBlockerOpen && (shootingEnabled || !blockerToggledOpen);
@@ -665,7 +676,6 @@ public class teleop extends OpMode {
             }
         }
         boolean turretReady = guard.turretReady(previousAngle, turret.commandedAngleDegrees(), still, now);
-        boolean shotRequested = !outtakeRunning && shootingEnabled && blockerRequested && flywheelTarget > 0;
         // The intercept already requires a tracked aim point. A new tag pair
         // can improve it in the background without holding a ready first shot.
         boolean autoFeed = shotRequested && !manualBlockerOpen && turretReady && poseReady;
@@ -679,16 +689,11 @@ public class teleop extends OpMode {
                 && Double.isFinite(velocity.omega) && (!calibrating || chassisStill());
         boolean movingTrial = hiveTrial() && !calibrating && Math.hypot(vx, vy) > 5;
         if (movingTrial) minFeedTps = shotTarget - FlywheelReadiness.MOVING_ENTRY_TPS;
-        Pose fieldPivot = poseReady && zoneKnown && confirmedFrame ? Constants.turretPivot(zonePose) : null;
-        boolean corner = fieldPivot != null && PairBlocker.inCorner(fieldPivot.x(), fieldPivot.y());
-        boolean pairedFire = hiveTrial() && pairBlocker.select(
-                poseReady && confirmedFrame ? pivotDistance : Double.NaN, corner, automaticBurst, now);
         if (hiveTrial()) {
             telemetry.addData("Fire mode", "%s / %s", pairBlocker.mode(),
                     pairedFire && corner && pairBlocker.mode() == PairBlocker.Mode.AUTO
                             ? "Paired (corner)" : pairedFire ? "Paired" : "Rapid");
         }
-        boolean rapidFeed = hiveTrial() && !pairedFire && shotRequested && !manualBlockerOpen;
         boolean shooting;
         if (!hiveTrial()) {
             shooting = readiness.update(autoFeed && tracking && confirmedFrame && tagReady, shotTarget, flywheelVelocity, now);
@@ -704,10 +709,8 @@ public class teleop extends OpMode {
         automaticBurst = shooting;
         boolean blockerOpen = outtakeRunning || manualBlockerOpen || (blockerRequested && (!shootingEnabled || shooting));
         turret.moveBlocker(blockerOpen ? "open" : "close");
-        if (hiveTrial()) {
-            indicator.show(ShooterLight.status(shooting));
-            telemetry.addData("Shooter RGB", indicator.status());
-        }
+        indicator.show(ShooterLight.status(shooting));
+        telemetry.addData("Shooter RGB", indicator.status());
         updateBlockerRumble(blockerOpen, now);
 
         // Rapid feed stays slow through spin-up, firing and flywheel recovery.

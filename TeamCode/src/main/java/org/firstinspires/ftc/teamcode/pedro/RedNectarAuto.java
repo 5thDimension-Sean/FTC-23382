@@ -13,6 +13,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import org.firstinspires.ftc.teamcode.pedro.GardenTestSequence.Stage;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.ShooterIndicator;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.ChainMatchloader;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
@@ -29,6 +30,7 @@ public abstract class RedNectarAuto extends OpMode {
     private static final double PRELOAD_LEFT_DEG = 6.0;
     // From behind the turret, -1.75 degrees is about one inch right at 32.7 inches.
     private static final double GARDEN_AIM_DEG = -1.75;
+    private final ShooterIndicator indicator = new ShooterIndicator();
     private final turret gun = new turret();
     private final intake roller = new intake();
     private final ChainMatchloader matchLoader = new ChainMatchloader();
@@ -63,6 +65,7 @@ public abstract class RedNectarAuto extends OpMode {
         if (rapid) roller.initTeleOp(hardwareMap);
         else roller.init(hardwareMap);
         gun.init(hardwareMap);
+        indicator.init(hardwareMap);
         initialized = true;
         roller.stop();
         gun.moveBlocker("close");
@@ -101,6 +104,7 @@ public abstract class RedNectarAuto extends OpMode {
 
     @Override public void init_loop() {
         flowerAlign.preview(this);
+        telemetry.addData("Shooter RGB", indicator.status());
         if (!rapid && gamepad1.aWasPressed()) retryEnabled = !retryEnabled;
         int step = (gamepad1.dpadUpWasPressed() ? 1 : 0) - (gamepad1.dpadDownWasPressed() ? 1 : 0);
         preloadTrimTps = Math.max(-100, Math.min(0, preloadTrimTps + 20 * step));
@@ -206,6 +210,10 @@ public abstract class RedNectarAuto extends OpMode {
         aimField.update(pose, pivot, goal, upright);
         double error = Math.IEEEremainder(angle - gun.commandedAngleDegrees(), 360);
         target = test.tableShotTps(range, pose.x(), pose.y());
+        if (test.rapidTransfer()) {
+            telemetry.addData("Rapid feed boost (TPS)", "+%.1f",
+                    target > 0 ? ShotTable.rapidFeedBoost(range, true, pose.x(), pose.y()) : 0);
+        }
         boolean flowerVolley = test.stage() == Stage.FLOWER_SHOT;
         boolean onTarget = near(pose, (preparing || flowerVolley) ? flowerGoal(test.stage()).endPose() : cross.endPose())
                 && still && Math.abs(error) <= 1;
@@ -313,6 +321,7 @@ public abstract class RedNectarAuto extends OpMode {
                     drive.drivetrain.stop(true);
                     roller.stop();
                     gun.moveBlocker("close");
+                    indicator.show(ShooterLight.GREEN);
                 }
                 // A single lost sample reset the entire flywheel ramp on CROSS.
                 // Keep only existing pre-spin through a brief drive dropout.
@@ -541,6 +550,8 @@ public abstract class RedNectarAuto extends OpMode {
         battery(nowNs, stage);
         gun.setFlywheelVelocity(wheelCommand);
         gun.moveBlocker(test.open() ? "open" : "close");
+        indicator.show(ShooterLight.status(test.open()));
+        telemetry.addData("Shooter RGB", indicator.status());
         if (preload || far || flowerShot || test.preSpinTps() > 0) {
             telemetry.addData("Feed check", "%s / minimum %.0f TPS", test.status(), test.feedFloor());
             if (preload) telemetry.addData("Start heading error", "%+.1f deg / +/-8", headingError);
@@ -585,6 +596,7 @@ public abstract class RedNectarAuto extends OpMode {
             drive.drivetrain.stop(true);
         }
         roller.stop();
+        indicator.show(ShooterLight.OFF);
         if (initialized) {
             gun.moveBlocker("close");
             gun.setFlywheelVelocity(0);

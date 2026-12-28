@@ -472,6 +472,19 @@ public class CheckShots {
         check(1572, trial.trialShot(76, 0, 0, 0, false, 0).tps);
         check(1590, trial.trialShot(77.5, 0, 0, 0, false, 0).tps);
         check(1594, trial.trialShot(78.4, 0, 0, 0, false, 0).tps);
+        check(0, ShotTable.rapidFeedBoost(54, true, 72, 12));
+        check(10, ShotTable.rapidFeedBoost(64, false, 0, 0));
+        check(20, ShotTable.rapidFeedBoost(74, false, Double.NaN, Double.NaN));
+        check(0, ShotTable.rapidFeedBoost(45, false, 0, 0));
+        check(0, ShotTable.rapidFeedBoost(45, true, -1, 12));
+        check(0, ShotTable.rapidFeedBoost(Double.NaN, true, 12, 12));
+        check(10, ShotTable.rapidFeedBoost(45, true, 36, 130));
+        for (double x : new double[]{24, 120}) {
+            for (double y : new double[]{24, 120}) {
+                check(20, ShotTable.rapidFeedBoost(45, true, x, y));
+                check(20, ShotTable.rapidFeedBoost(97, true, x, y));
+            }
+        }
         check(0, ShotTable.cornerTestBoost(77.5));
         check(0, ShotTable.cornerTestBoost(90));
         check(30, ShotTable.cornerTestBoost(93.32));

@@ -68,6 +68,11 @@ public class CheckNectarRapid {
                 double x = before == FAR_SHOT || s.leftFlower() ? 37 : 44;
                 double y = x == 37 ? 120.25 : 128;
                 target = s.tableShotTps(34, x, y);
+                double boost = target - GardenTestSequence.farTps(34, x, y) - 20;
+                check(boost > 0 && boost < 20, "partial boost at Nectar shot");
+                check(s.tableShotTps(34, 12, 132) == GardenTestSequence.farTps(34, 12, 132) + 40,
+                        "corner boost once");
+                check(s.tableShotTps(41, 12, 132) == 0, "invalid range must stay disabled");
                 if (elapsed != 750) measured = target - 20;
             }
             s.update(now, true, aligned, target, measured, arrived, atGoal);
