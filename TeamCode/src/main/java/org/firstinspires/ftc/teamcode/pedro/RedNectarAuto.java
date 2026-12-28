@@ -49,7 +49,7 @@ public abstract class RedNectarAuto extends OpMode {
     private boolean retryEnabled;
     private long nextSample, nextAimLog;
     private long nextShotLog, nextDriveLog, brakeStarted;
-    // Repeated paired volleys flew long, so lower the preload target by 30 TPS.
+    // Preload uses its own corner calibration and driver trim.
     private int preloadTrimTps = -60;
     private GardenTestSequence test;
     private boolean initialized, stopped;
@@ -115,7 +115,7 @@ public abstract class RedNectarAuto extends OpMode {
         preloadTrimTps = Math.max(-100, Math.min(0, preloadTrimTps + 20 * step));
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
         telemetry.addData("Preload G1 D-pad up/down", "%.0f TPS (%+d trim)", target, preloadTrimTps);
-        if (rapid) telemetry.addLine("Preload 2+2 | rapid garden and flowers | direct garden exit | one quick retry at each flower");
+        if (rapid) telemetry.addLine("Rapid preload, garden and flowers | direct garden exit | one quick retry at each flower");
         else telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light or partial load" : "Log only");
         drive.localizer.update();
         aim(HOME);
@@ -249,7 +249,7 @@ public abstract class RedNectarAuto extends OpMode {
             }
             sensors.sampleBattery(volts);
         }
-        // Keep voltage compensation active through paired preload and table volleys.
+        // Keep voltage compensation active through preload and table volleys.
         double nominal = Constants.TELEOP_FLYWHEEL_KF;
         boolean shootingStage = stage == Stage.PRELOAD || stage == Stage.CLEAR_SHOT
                 || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT
@@ -323,7 +323,8 @@ public abstract class RedNectarAuto extends OpMode {
                     brakeStarted = nowNs;
                     if (before == Stage.PRELOAD) {
                         test.pausePreload(nowNs);
-                        RobotLog.ww("Red2Test", "Pinpoint preload pause pulses=%d resume=%s", test.pulses(), test.stage());
+                        RobotLog.ww("Red2Test", "Pinpoint preload pause pulses=%d feedMs=%d resume=%s",
+                                test.pulses(), test.feedMs(), test.stage());
                     }
                     // Preserve Pedro's active curve and progress. Only update the localizer while braked.
                     drive.drivetrain.stop(true);
@@ -383,9 +384,11 @@ public abstract class RedNectarAuto extends OpMode {
             target = Constants.flywheelTargetTps(pose) + preloadTrimTps;
             aim(pose);
             Velocity v = drive.velocity();
-            if (!test.open()) aligned &= near(pose, HOME) && Math.hypot(v.vx, v.vy) < 2
+            boolean tipped = gun.isHiveCellTipped(true);
+            if (rapid || !test.open()) aligned &= validPose && Math.hypot(v.vx, v.vy) < 2
                     && Math.abs(v.omega) < Math.toRadians(4) && gun.isHiveCellUpright(true)
-                    && !gun.isHiveCellTipped(true);
+                    && !tipped;
+            if (rapid) test.observePreloadTip(System.nanoTime(), gun.hiveFrameTimestamp(), tipped);
         }
         boolean wasOpen = test.open();
         boolean wasDown = test.loaderDown();
@@ -398,7 +401,8 @@ public abstract class RedNectarAuto extends OpMode {
         if (before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH
                 || before == Stage.FLOWER_SHOT) goalPath = flowerGoal(before);
         long sampleTime = System.nanoTime();
-        boolean atGoal = false;
+        // The stationary preload has no Pedro path. Its shooting position is HOME.
+        boolean atGoal = before == Stage.PRELOAD && validPose;
         boolean done = false;
         if (goalPath != null && ready && test.stage() != Stage.STOPPED) {
             Pose end = goalPath.endPose();
@@ -547,8 +551,9 @@ public abstract class RedNectarAuto extends OpMode {
         if (preload) {
             if (before != Stage.PRELOAD) aim(pose);
             if (!wasOpen && test.open()) {
-                RobotLog.ii("Red2Preload", "ball=%d pose=%s turretCmd=%.2f trim=%.1f upright=%b actual=%.0f target=%.0f",
-                        test.pulses()+1, pose, gun.commandedAngleDegrees(), PRELOAD_LEFT_DEG,
+                RobotLog.ii("Red2Preload", "%s pose=%s turretCmd=%.2f trim=%.1f upright=%b actual=%.0f target=%.0f",
+                        rapid ? "feedMs=" + test.feedMs() : "ball=" + (test.pulses()+1),
+                        pose, gun.commandedAngleDegrees(), PRELOAD_LEFT_DEG,
                         gun.isHiveCellUpright(true), speed, target);
             }
         }
@@ -586,7 +591,7 @@ public abstract class RedNectarAuto extends OpMode {
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         telemetry.addData("Pose", pose);
         if (stage == Stage.PARK) telemetry.addData("Red park", park.endPose());
-        else if (rapid && preload) telemetry.addData("Preload 2+2", "%d/4", test.pulses());
+        else if (rapid && preload) telemetry.addData("Preload", "Rapid / %.0f TPS", target);
         else if (rapid) telemetry.addData("Pickup load confirmed", test.flowerLoaded(System.nanoTime()));
         else if (flowerShot) telemetry.addData("Flower pulses", "%d/4", test.pulses());
         else if (stage == Stage.CROSS) telemetry.addData("Loader command", test.loaderDown() ? "Down" : "Drive");

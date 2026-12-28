@@ -14,7 +14,7 @@ public class CheckNectarRapid {
 
     private static void run(boolean retry, boolean empty, boolean shortPush) {
         GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
-        int openings = 0, secondClosed = -1;
+        int preloadOpenMs = 0;
         int backs = 0, volleys = 0, started = 0, flowers = 0;
         for (int ms = 0; ms < 29500 && s.stage() != STOPPED; ms += 10) {
             long now = ms * MS;
@@ -59,50 +59,43 @@ public class CheckNectarRapid {
             if (before == FLOWER_BACK) check(s.loaderDown(), "loader lost on retry");
             if (before == LEFT_SHOT_RETURN || before == PARK) check(!s.loaderDown(), "loader still down");
             boolean aligned = !s.rapidTransfer() || elapsed < 900 || elapsed >= 1100;
-            boolean wasOpen = s.open();
-            double measured = before == PRELOAD ? 1420 : elapsed == 750 ? 1100 : 1440;
-            double target = 1460;
+            if (before == PRELOAD && s.open()) preloadOpenMs += 10;
+            double target = 1510;
             if (before == FLOWER_SHOT && s.leftFlower()) {
                 target = s.tableShotTps(56.55, 10.62, 121.5);
                 check(target > 1400 && s.tableShotTps(34, 37, 120) == 0, "park range");
-                if (elapsed != 750) measured = target - 20;
             } else if (before == FAR_SHOT || before == FLOWER_SHOT) {
                 double x = before == FAR_SHOT || s.leftFlower() ? 37 : 44;
                 double y = x == 37 ? 120.25 : 128;
                 target = s.tableShotTps(34, x, y);
-                double boost = target - GardenTestSequence.farTps(34, x, y) - 20
-                        + (before == FAR_SHOT ? 50 : 0);
+                double trim = before == FAR_SHOT ? -50 : -10;
+                double boost = target - GardenTestSequence.farTps(34, x, y) - 20 - trim;
                 check(boost > 0 && boost < 20, "partial boost at Nectar shot");
-                check(s.tableShotTps(34, 12, 132) == GardenTestSequence.farTps(34, 12, 132) + 40
-                        - (before == FAR_SHOT ? 50 : 0),
+                check(s.tableShotTps(34, 12, 132) == GardenTestSequence.farTps(34, 12, 132) + 40 + trim,
                         "corner boost once");
                 check(s.tableShotTps(41, 12, 132) == 0, "invalid range must stay disabled");
-                if (elapsed != 750) measured = target - 20;
             }
+            double measured = elapsed == 750 ? 1100 : target - 20;
             s.update(now, true, aligned, target, measured, arrived, atGoal);
             if (lateExit) check(s.stage() == LEFT_APPROACH, "skipped left flower at 20.53 s");
             if (s.open()) {
                 check(s.shooting() && aligned && measured > 1100, "unsafe open");
-                if (before == PRELOAD) {
-                    check(!s.rapidTransfer(), "rapid preload");
-                    if (s.pulses() == 0) check(s.wheelCommand(target, 1400) == target - 20, "first preload trim");
-                    if (s.pulses() == 1) check(s.wheelCommand(target, 1400) >= target - 20
-                            && s.wheelCommand(target, 1400) <= target, "second preload trim");
-                    if (!wasOpen && ++openings == 3)
-                        check(secondClosed >= 0 && ms - secondClosed >= 300, "missing pair recovery");
-                } else {
-                    check(s.rapidTransfer() && s.pulses() == 0 && elapsed >= 150, "rapid table feed");
-                }
+                check(s.rapidTransfer() && s.pulses() == 0 && elapsed >= 150, "rapid feed");
+                if (before == PRELOAD && preloadOpenMs == 0)
+                    check(s.wheelCommand(target, measured, now) == target - 20, "first preload trim");
             }
-            if (before == PRELOAD && wasOpen && !s.open() && s.pulses() == 2) secondClosed = ms;
+            if (before == PRELOAD) {
+                check(s.feedMs() == preloadOpenMs, "preload counted a closed interval");
+                if (elapsed == 800) check(s.open(), "preload failed to resume after speed dip");
+            }
             if (before == s.stage()) continue;
             started = ms;
             if (s.stage() == FLOWER_IN) flowers++;
             if (s.stage() == FLOWER_BACK) backs++;
             if (s.stage() == CLEAR_SHOT || s.stage() == FAR_CLEAR || s.stage() == FLOWER_CLEAR) {
-                if (s.stage() == CLEAR_SHOT) {
-                    check(openings == 4 && s.pulses() == 4 && !s.open() && !s.rapidTransfer(), "paired preload");
-                } else check(s.feedMs() == (s.leftFlower() ? 1300 : 1600) && !s.open(), "incorrect open time");
+                if (s.stage() == CLEAR_SHOT)
+                    check(before == PRELOAD && s.rapidTransfer() && preloadOpenMs == 1600, "rapid preload");
+                check(s.feedMs() == (s.leftFlower() ? 1300 : 1600) && !s.open(), "incorrect open time");
                 volleys++;
             }
         }
@@ -115,8 +108,7 @@ public class CheckNectarRapid {
         GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
         for (int ms = 0; ms < 29000; ms += 10) {
             if (s.stage() == CROSS) s.crossingPosition(70, 7, 120.25);
-            s.update(ms*MS, true, true, 1491, s.stage() == PRELOAD ? 1490
-                    : s.stage() == FAR_SHOT ? 1460 : 1480, true, true);
+            s.update(ms*MS, true, true, 1491, s.stage() == PRELOAD || s.stage() == FAR_SHOT ? 1460 : 1480, true, true);
             if (!s.leftFlower() || !s.open()) continue;
             s.update((ms+100)*MS, true, true, 1491, 1440, false, true);
             check(s.open(), "ordinary speed ripple");
@@ -141,7 +133,7 @@ public class CheckNectarRapid {
                 if (before == FLOWER_COLLECT) s.observe(ms * MS, 1.5, 1.5, 1600, 1600);
                 if (before == LEFT_SHOT_RETURN) ms = interrupted ? 24500 : 28300;
                 boolean aim = !interrupted || firstOpen < 0 || ms - firstOpen < 300;
-                s.update(ms * MS, true, aim, 1460, before == PRELOAD ? 1420 : 1440, true, true);
+                s.update(ms * MS, true, aim, 1460, 1440, true, true);
                 if (s.leftFlower() && s.open() && firstOpen < 0) firstOpen = ms;
                 if (!aim) check(!s.open(), "lost aim with blocker open");
                 if (s.leftFlower() && s.stage() == FLOWER_CLEAR && closed < 0) {
@@ -159,7 +151,7 @@ public class CheckNectarRapid {
     private static void checkTip(Stage detect) {
         GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
         boolean parked = false, cleared = false;
-        int frames = 0;
+        int frames = 0, preloadFrames = 0;
         for (int ms = 0; ms < 29500 && s.stage() != STOPPED; ms += 10) {
             Stage stage = s.stage();
             if (stage == CROSS) {
@@ -167,6 +159,9 @@ public class CheckNectarRapid {
                 s.crossingPosition(70, 7, 120.25);
             }
             if (stage == SQUARE_UP) check(s.nearGoal(.77, 0) && !s.nearGoal(1.1, 0), "staging");
+            // A confirmed audience tip ends preload without requesting a park.
+            if (stage == PRELOAD && (s.open() || preloadFrames > 0) && ms % 30 == 0)
+                s.observePreloadTip(ms*MS, ++preloadFrames, true);
             if (stage == detect && (detect == FLOWER_CLEAR || s.open() || frames > 0) && ms % 30 == 0) {
                 s.observeTableTilt(ms*MS, ++frames, 62 + frames);
             }
@@ -175,7 +170,11 @@ public class CheckNectarRapid {
                 check(!s.loaderDown() && !s.open(), "unsafe park");
                 parked = true;
             }
-            s.update(ms*MS, true, true, 1460, stage == PRELOAD ? 1420 : 1440, true, true);
+            s.update(ms*MS, true, stage != PRELOAD || preloadFrames == 0, 1460, 1440, true, true);
+            if (stage == PRELOAD && preloadFrames > 0) {
+                check(!s.open() && !s.parkingForTip(), "preload tip confused with table tip");
+                check(s.stage() == (preloadFrames < 3 ? PRELOAD : CLEAR_SHOT), "preload tip confirmation");
+            }
             check(!s.leftFlower(), "left after tilt");
             if (s.parkingForTip()) check(!s.open(), "feeding after tilt");
         }
@@ -202,7 +201,7 @@ public class CheckNectarRapid {
         int ms = 0;
         while (s.stage() != FAR_SHOT && ms < 10000) {
             if (s.stage() == CROSS) s.crossingPosition(70, 7, 120.25);
-            s.update(ms * MS, true, true, 1465, 1460, true, true);
+            s.update(ms * MS, true, true, 1465, 1440, true, true);
             ms += 10;
         }
         check(s.stage() == FAR_SHOT, "garden setup");
@@ -265,6 +264,6 @@ public class CheckNectarRapid {
         run(true, true, false);
         run(false, false, true);
         run(true, true, true); // Both physical pushes stop short at both flowers.
-        System.out.println("Paired preload, rapid feed, missed pickups, short contact, both flowers and park passed");
+        System.out.println("Rapid preload, garden feed, missed pickups, short contact, both flowers and park passed");
     }
 }

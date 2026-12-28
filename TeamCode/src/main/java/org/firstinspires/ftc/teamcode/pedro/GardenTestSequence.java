@@ -25,7 +25,7 @@ public final class GardenTestSequence {
     private boolean retried;
     private final boolean twoTip;
     private final boolean rapid;
-    private boolean parkForTip;
+    private boolean parkForTip, preloadTipped;
     private int tiltFrames;
     private long tiltStart, lastTilt;
     private double tiltFrame;
@@ -37,39 +37,49 @@ public final class GardenTestSequence {
     // from occlusion by a ball, the opposite row alone, or a repeated image.
     public void observeTableTilt(long now, double frame, double roll) {
         if (!rapid || left || parkForTip) return;
-        if (!(frame > 0 && Double.isFinite(frame) && roll >= 60 && roll <= 180)) {
+        parkForTip = confirmedTilt(now, frame, roll >= 60 && roll <= 180);
+    }
+
+    // A tipped audience hive can no longer provide upright frames for the rest
+    // of the feed window. Clear the preload and continue to the garden.
+    public void observePreloadTip(long now, double frame, boolean tipped) {
+        if (!rapid || stage != Stage.PRELOAD || firstFeedAt < 0 || preloadTipped) return;
+        preloadTipped = confirmedTilt(now, frame, tipped);
+    }
+
+    private boolean confirmedTilt(long now, double frame, boolean tilted) {
+        if (!(frame > 0 && Double.isFinite(frame) && tilted)) {
             tiltFrames = 0;
-            return;
+            return false;
         }
-        if (frame <= tiltFrame) return;
+        if (frame <= tiltFrame) return false;
         tiltFrame = frame;
         if (tiltFrames == 0 || now - lastTilt > 100_000_000L || now < lastTilt) {
             tiltStart = now;
             tiltFrames = 0;
         }
         lastTilt = now;
-        if (++tiltFrames >= 3 && now - tiltStart >= 60_000_000L) parkForTip = true;
+        return ++tiltFrames >= 3 && now - tiltStart >= 60_000_000L;
     }
     // The first wheel command runs on the same loop that enters PRELOAD.
     private FlywheelReadiness readiness = new FlywheelReadiness();
     private long feedNs, lastFeedUpdate;
     private double rapidCommand, rapidTarget;
-    private double pairedTarget;
-    private boolean gardenOverSpeedLock;
+    private boolean overspeedLock;
     // Initial four-ball transfer window. Count only time the blocker actually stayed open.
     static final long RAPID_FEED_NS = 1_600_000_000L;
     public long feedMs() { return feedNs / 1_000_000L; }
-    // Both autos pair their preloads. Only the later volleys can use rapid feed.
-    private boolean rapidVolley(Stage phase) {
-        return rapid && (phase == Stage.FAR_SHOT || phase == Stage.FLOWER_SHOT);
+    private static boolean shooting(Stage phase) {
+        return phase == Stage.PRELOAD || phase == Stage.FAR_SHOT || phase == Stage.FLOWER_SHOT;
     }
 
     public boolean rapidTransfer() {
-        return rapidVolley(stage) || (rapid && (stage == Stage.FAR_CLEAR || stage == Stage.FLOWER_CLEAR));
+        return rapid && (shooting() || stage == Stage.CLEAR_SHOT
+                || stage == Stage.FAR_CLEAR || stage == Stage.FLOWER_CLEAR);
     }
 
     public boolean shooting() {
-        return stage == Stage.PRELOAD || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT;
+        return shooting(stage);
     }
     private boolean left;
     public boolean leftFlower() { return left; }
@@ -143,18 +153,26 @@ public final class GardenTestSequence {
 
     private boolean preloadRestart;
 
-    // The robot is stationary here. Close an interrupted pulse exactly once:
-    // the ball may already have passed, so replaying it could double-feed.
+    // The intake stops during a Pinpoint pause. Preserve open time and require
+    // the transfer and wheel to settle again before resuming a rapid volley.
     public void pausePreload(long now) {
         if (stage != Stage.PRELOAD) return;
-        preloadRestart = true;
         readySince = -1;
+        status = "waiting for Pinpoint at start";
+        if (rapid) {
+            accountRapidFeed(now);
+            open = false;
+            rapidCommand = 0;
+            readiness.rapidDriverFeed(false, false, rapidTarget, 0, now, false);
+            return;
+        }
+        preloadRestart = true;
         if (open) {
+            // A paired pulse may already have released its ball. Never replay it.
             gate.closeActivePulse(now);
             open = false;
             if (++pulses == 4) enter(Stage.CLEAR_SHOT, now);
         }
-        status = "waiting for Pinpoint at start";
     }
 
     public void resumeAfterBrake(long pausedNs) {
@@ -229,8 +247,7 @@ public final class GardenTestSequence {
     public double wheelCommand(double target, double speed, long now) {
         if (rapidTransfer()) return rapidCommand;
         if (!Double.isFinite(target) || target <= 0) return 0;
-        double requested = rapid && stage == Stage.PRELOAD && pairedTarget > 0 ? pairedTarget : target;
-        return readiness.driverCommand(requested, speed, now);
+        return readiness.driverCommand(target, speed, now);
     }
 
     public double ceiling(double target) {
@@ -360,7 +377,7 @@ public final class GardenTestSequence {
     private long closedSince;
 
     public double feedFloor() {
-        if (rapidVolley(stage) && rapidTarget > 0) return FlywheelReadiness.minimum(rapidTarget);
+        if (rapid && shooting() && rapidTarget > 0) return FlywheelReadiness.minimum(rapidTarget);
         if (stage == Stage.FLOWER_SHOT && reducedFloor) return minimumTps;
         if (stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR) return minimumTps + 20;
         if (stage == Stage.FLOWER_SHOT || stage == Stage.FLOWER_CLEAR) return minimumTps + 40;
@@ -421,7 +438,7 @@ public final class GardenTestSequence {
     public double tableShotTps(double range, double x, double y) {
         double base = rapid && left && stage == Stage.FLOWER_SHOT ? parkShotTps(range, x, y)
                 : stage == Stage.FAR_SHOT ? gardenShotTps(range, x, y) : flowerShotTps(range, x, y);
-        if (!rapidVolley(stage) || base <= 0) return base;
+        if (!rapid || (stage != Stage.FAR_SHOT && stage != Stage.FLOWER_SHOT) || base <= 0) return base;
         double transferBoost = ShotTable.rapidFeedBoost(range, true, x, y);
         // The garden volley still flew long after the earlier reduction. Keep
         // the measured tag correction and lower only its wheel target further.
@@ -458,8 +475,14 @@ public final class GardenTestSequence {
         if (next == Stage.FAR_SHOT || next == Stage.FLOWER_SHOT) {
             readiness = new FlywheelReadiness();
         }
-        if (rapidVolley(next)) {
-            pulses = 0; // Require fresh table aim after the paired preload.
+        if (rapid && shooting(next)) {
+            if (next == Stage.FAR_SHOT) {
+                // Audience-side observations cannot confirm a scoring-table tip.
+                tiltFrames = 0;
+                tiltFrame = 0;
+            }
+            overspeedLock = false;
+            pulses = 0;
             feedNs = 0;
             firstFeedAt = -1;
             lastFeedUpdate = now;
@@ -489,26 +512,32 @@ public final class GardenTestSequence {
 
     // At the diagonal garden shot the wheel recovered to 1500 on a 1465
     // request. Remove accumulated recovery boost as it returns to speed.
-    private static double gardenCommand(double target, double measured, double command) {
+    private static double taperedCommand(double target, double measured, double command) {
         if (!(target > 0) || !Double.isFinite(target + measured + command)) return 0;
         double headroom = Math.max(0, 1.5 * (target - measured));
         return Math.min(command, target + headroom);
     }
 
-    private void rapidShot(long now, boolean localized, boolean aligned, boolean atGoal,
-                           double target, double measured) {
+    private void accountRapidFeed(long now) {
         if (open) feedNs += now - lastFeedUpdate;
         lastFeedUpdate = now;
+    }
+
+    private void rapidShot(long now, boolean localized, boolean aligned, boolean atGoal,
+                           double target, double measured) {
+        accountRapidFeed(now);
+        boolean preload = stage == Stage.PRELOAD;
         boolean reservePark = stage == Stage.FLOWER_SHOT
                 && now - started >= (left ? PARKED_FEED_LIMIT_NS : 26_500_000_000L);
         boolean finalVolley = left && stage == Stage.FLOWER_SHOT;
         boolean finished = finalVolley
                 ? feedNs >= FINAL_BURST_NS || (firstFeedAt >= 0 && now - firstFeedAt >= FINAL_WINDOW_NS)
                 : feedNs >= RAPID_FEED_NS;
-        if (finished || reservePark || parkForTip) {
+        if (finished || reservePark || (preload ? preloadTipped : parkForTip)) {
             open = false;
             if (!localized || !atGoal) return;
-            enter(stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.FLOWER_CLEAR, now);
+            enter(preload ? Stage.CLEAR_SHOT
+                    : stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.FLOWER_CLEAR, now);
             return;
         }
 
@@ -519,29 +548,27 @@ public final class GardenTestSequence {
         else if (readySince < 0) readySince = now;
         boolean permitted = valid && (feedNs > 0 || now - readySince >= aimDwellNs());
         rapidTarget = readiness.burstTarget(target, measured);
-        // Keep the entry ceiling throughout garden feed, even after a load dip.
-        if (stage == Stage.FAR_SHOT) {
-            if (measured > rapidTarget + 5) gardenOverSpeedLock = true;
-            else if (gardenOverSpeedLock && measured <= rapidTarget - 5) gardenOverSpeedLock = false;
-        } else {
-            gardenOverSpeedLock = false;
+        // Preload and garden use the same recovery rules at their own targets.
+        boolean limitRecovery = preload || stage == Stage.FAR_SHOT;
+        if (limitRecovery) {
+            if (measured > rapidTarget + 5) overspeedLock = true;
+            else if (measured <= rapidTarget - 5) overspeedLock = false;
         }
-        boolean overspeed = stage == Stage.FAR_SHOT && gardenOverSpeedLock;
         // The longer parked shot fell short when the next ball followed
         // through a deep load dip. Requalify speed before feeding again.
         boolean wheelDip = open && rapidTarget - measured >= (finalVolley ? 50 : 70);
-        permitted &= !overspeed && !wheelDip;
+        permitted &= !overspeedLock && !wheelDip;
         open = readiness.rapidDriverFeed(true, permitted, rapidTarget, measured, now, false);
         if (open && firstFeedAt < 0) firstFeedAt = now;
         rapidCommand = readiness.driverCommand(rapidTarget, measured, now);
-        if (stage == Stage.FAR_SHOT) rapidCommand = gardenCommand(rapidTarget, measured, rapidCommand);
+        if (limitRecovery) rapidCommand = taperedCommand(rapidTarget, measured, rapidCommand);
         // Both flower shots took over a second to recover. Taper this
         // closed-blocker boost before reaching the feed window.
         if (stage == Stage.FLOWER_SHOT && !open && rapidTarget > 0 && measured > 0) {
             double extra = Math.min(45, Math.max(0, rapidTarget - measured - 20));
             if (extra > 0) rapidCommand = Math.max(rapidCommand, rapidTarget + extra);
         }
-        status = !valid ? "waiting for pose and aim" : overspeed ? "garden speed settling"
+        status = !valid ? "waiting for pose and aim" : overspeedLock ? "speed settling"
                 : wheelDip ? "wheel dip recovery" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";
     }
@@ -554,17 +581,14 @@ public final class GardenTestSequence {
             pausePreload(now);
             return;
         }
-        if (rapidVolley(stage)) {
+        if (rapid && shooting()) {
+            if (stage == Stage.PRELOAD && elapsed >= 8) {
+                stop("timeout: " + status);
+                return;
+            }
             rapidShot(now, localized, shotAligned, atGoal, target, measured);
             return;
         }
-        pairedTarget = rapid && stage == Stage.PRELOAD && target > 0
-                ? readiness.burstTarget(target, measured) : 0;
-        // The last preload pair may have flown long. Keep its target at the
-        // first-ball reduction while retaining the paired blocker sequence.
-        if (rapid && stage == Stage.PRELOAD && pulses >= 2 && pairedTarget > 0)
-            pairedTarget = Math.min(pairedTarget, Math.max(0, target - 20));
-        double shotTarget = stage == Stage.PRELOAD && pairedTarget > 0 ? pairedTarget : target;
         // Give each flower ball one second at the normal threshold, then accept
         // the standard feed minimum regardless of battery voltage.
         reducedFloor = stage == Stage.FLOWER_SHOT && !open && now - closedSince >= FLOWER_SPEED_WAIT_NS;
@@ -624,8 +648,14 @@ public final class GardenTestSequence {
         }
         switch (stage) {
             case WAIT_PINPOINT:
-                if (localized && shotAligned) enter(Stage.PRELOAD, now);
-                else status = localized ? "check start pose" : "Pinpoint not ready";
+                if (localized && shotAligned) {
+                    enter(Stage.PRELOAD, now);
+                    // WAIT_PINPOINT has no pre-spin to carry into the first loop.
+                    if (rapid) {
+                        rapidTarget = readiness.burstTarget(target, measured);
+                        rapidCommand = rapidTarget;
+                    }
+                } else status = localized ? "check start pose" : "Pinpoint not ready";
                 break;
             case FLOWER_SHOT:
                 if (!atGoal) {
@@ -643,16 +673,16 @@ public final class GardenTestSequence {
                 if (!shotAligned || (stage == Stage.FAR_SHOT && !atGoal) || !Double.isFinite(target) || target <= 0) {
                     readySince = -1;
                     status = !shotAligned ? (stage == Stage.PRELOAD ? "start heading" : "table aim") : "invalid target";
-                    readiness.driverFeed(false, shotTarget, measured, now, false);
-                    gate.update(false, shotTarget, measured, now);
+                    readiness.driverFeed(false, target, measured, now, false);
+                    gate.update(false, target, measured, now);
                     if (open || (pulses > 0 && stage != Stage.PRELOAD)) stop(status);
                     return;
                 }
                 if (readySince < 0) readySince = now;
                 if (!Double.isFinite(measured) || measured < 100) {
                     status = "no flywheel speed";
-                    readiness.driverFeed(false, shotTarget, measured, now, false);
-                    gate.update(false, shotTarget, measured, now);
+                    readiness.driverFeed(false, target, measured, now, false);
+                    gate.update(false, target, measured, now);
                     if (open || (pulses > 0 && !(stage == Stage.PRELOAD && preloadRestart))) stop(status);
                     return;
                 }
@@ -663,8 +693,8 @@ public final class GardenTestSequence {
                 }
                 // Match TeleOp's paired sequence. The wheel must qualify against
                 // its shot target, and each pair waits for the same recovery band.
-                boolean ready = readiness.driverFeed(true, shotTarget, measured, now, false);
-                boolean next = gate.update(ready, shotTarget, measured, now);
+                boolean ready = readiness.driverFeed(true, target, measured, now, false);
+                boolean next = gate.update(ready, target, measured, now);
                 status = ready ? gate.phase() : "waiting for TeleOp flywheel speed";
                 if (open && !next) closedSince = now;
                 if (open && !next && ++pulses == 4) {
