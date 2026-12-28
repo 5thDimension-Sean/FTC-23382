@@ -2,7 +2,7 @@ package org.firstinspires.ftc.teamcode.pedro;
 
 /** Red Nectar autonomous. Paired shots count pulses. Rapid shots track blocker-open time. */
 public final class GardenTestSequence {
-    public enum Stage { WAIT_PINPOINT, PRELOAD, CLEAR_SHOT, GARDEN, COLLECT, BACK_UP, REENTER, CROSS, FAR_SHOT, FAR_CLEAR, SQUARE_UP, LEFT_APPROACH, LEFT_SHOT_RETURN, FLOWER_IN, FLOWER_COLLECT,
+    public enum Stage { WAIT_PINPOINT, PRELOAD, CLEAR_SHOT, GARDEN, COLLECT, BACK_UP, REENTER, CROSS, FAR_SHOT, FAR_CLEAR, GARDEN_RETREAT, SQUARE_UP, LEFT_APPROACH, LEFT_SHOT_RETURN, FLOWER_IN, FLOWER_COLLECT,
         FLOWER_BACK, FLOWER_RETURN, FLOWER_FINISH, FLOWER_SHOT, FLOWER_CLEAR, EXIT_FLOWER, PARK, STOPPED }
     private PairBlocker gate = PairBlocker.autonomous(PairBlocker.Mode.PAIRED);
     private Stage stage = Stage.WAIT_PINPOINT;
@@ -372,7 +372,7 @@ public final class GardenTestSequence {
 
     // The crossing travels monotonically toward +Y. Latch once, even if odometry jitters.
     public void crossingPosition(double y, double gardenY, double shotY) {
-        if (stage == Stage.CROSS && Double.isFinite(y) && shotY > gardenY
+        if (!rapid && stage == Stage.CROSS && Double.isFinite(y) && shotY > gardenY
                 && y >= (gardenY + shotY) / 2 && y < shotY) deployed = true;
     }
 
@@ -655,7 +655,14 @@ public final class GardenTestSequence {
             case FAR_CLEAR:
                 if (!atGoal) stop("lost flower approach");
                 else if (elapsed >= .18) enter(parkForTip ? Stage.PARK
+                        : rapid ? Stage.GARDEN_RETREAT
                         : twoTip ? Stage.SQUARE_UP : Stage.FLOWER_IN, now);
+                break;
+            case GARDEN_RETREAT:
+                if (pathDone) {
+                    if (atGoal) enter(Stage.SQUARE_UP, now);
+                    else stop("missed garden retreat");
+                }
                 break;
             case SQUARE_UP:
             case LEFT_APPROACH:
@@ -675,7 +682,10 @@ public final class GardenTestSequence {
             case FLOWER_RETURN:
                 if (!pathDone) break;
                 if (rapid && !atGoal && shortPushComplete(now)) {
-                    if (stage == Stage.FLOWER_IN) {
+                    if (stage == Stage.FLOWER_IN && left) {
+                        leftEmpty = true;
+                        enter(Stage.EXIT_FLOWER, now);
+                    } else if (stage == Stage.FLOWER_IN) {
                         firstPassEmpty = true;
                         enter(Stage.FLOWER_BACK, now);
                     } else {
@@ -689,7 +699,11 @@ public final class GardenTestSequence {
             case FLOWER_COLLECT:
             case FLOWER_FINISH:
                 if (!atGoal) stop("lost flower alignment");
-                else if (stage == Stage.FLOWER_COLLECT && elapsed >= (rapid ? .26 : .85)) {
+                else if (stage == Stage.FLOWER_COLLECT && elapsed >= (rapid ? (left ? .55 : .26) : .85)) {
+                    if (rapid && left) {
+                        enter(Stage.EXIT_FLOWER, now);
+                        break;
+                    }
                     // Always reseat the loader once on both rapid pickups.
                     if (!rapid && left) {
                         enter(Stage.EXIT_FLOWER, now);
