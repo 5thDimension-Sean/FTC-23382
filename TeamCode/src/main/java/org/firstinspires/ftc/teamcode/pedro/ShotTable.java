@@ -50,6 +50,18 @@ public final class ShotTable {
         return 60 * smoothStep((effectiveInches - 90) / (96.64 - 90));
     }
 
+    // Competition TeleOp at 1000 TPS transfer speed. Use at most one trim step
+    // even when a long shot also originates inside a corner tile.
+    public static double rapidFeedBoost(double inches, boolean zoneKnown, double x, double y) {
+        if (!Double.isFinite(inches) || inches <= 0) return 0;
+        double weight = smoothStep((inches - 54) / 20);
+        if (zoneKnown && x >= 0 && x <= 144 && y >= 0 && y <= 144) {
+            double toCorner = Math.max(Math.min(x, 144 - x), Math.min(y, 144 - y));
+            weight = Math.max(weight, smoothStep((48 - toCorner) / 24));
+        }
+        return 20 * weight;
+    }
+
     public static double trialZoneAdjustment(boolean fieldKnown, double x, double y, boolean centerHeld) {
         if (!fieldKnown || !Double.isFinite(x) || !Double.isFinite(y)) return centerHeld ? -20 : 0;
         return 20 * (outsideWeight(x) - 1);

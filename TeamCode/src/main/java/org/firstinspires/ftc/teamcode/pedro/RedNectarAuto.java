@@ -485,9 +485,11 @@ public abstract class RedNectarAuto extends OpMode {
                         .with(Constants.foresightConfig.maxPathSpeed.at(rapid ? .50 : GardenTestSequence.FLOWER_BACK_SPEED));
             } else if (stage == Stage.FLOWER_RETURN) {
                 Pose contact = flowerGoal(stage).endPose();
-                // Left intake faces -X. Only the second pass goes deeper.
+                // Move the second pass farther into the balls. Left intake faces -X.
                 if (rapid && test.leftFlower())
-                    contact = new Pose(contact.x() - .25, contact.y(), contact.heading());
+                    contact = new Pose(contact.x() - .75, contact.y(), contact.heading());
+                else if (rapid)
+                    contact = new Pose(contact.x(), contact.y() + .5, contact.heading());
                 flowerReturn = Paths.line(pose, contact).constant(contact.heading());
             }
             if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {

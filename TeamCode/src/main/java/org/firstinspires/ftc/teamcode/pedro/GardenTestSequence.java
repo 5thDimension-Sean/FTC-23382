@@ -107,6 +107,8 @@ public final class GardenTestSequence {
     // The table volley uses the measured pivot and tag trim, not the nominal endpoint.
     // Use the same tolerance for arrival, shooting and clearance before the flower.
     public boolean nearGoal(double distance, double headingDeg) {
+        if (rapid && (stage == Stage.FLOWER_IN || stage == Stage.FLOWER_RETURN))
+            return distance <= .75 && Math.abs(headingDeg) <= 4;
         if (rapid && left && (stage == Stage.LEFT_SHOT_RETURN || stage == Stage.FLOWER_SHOT))
             return distance <= ARRIVAL_IN && Math.abs(headingDeg) <= 4;
         boolean crossing = stage == Stage.LEFT_SHOT_RETURN || (left && stage == Stage.FLOWER_SHOT) || stage == Stage.CROSS || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
@@ -411,13 +413,19 @@ public final class GardenTestSequence {
     public static double parkShotTps(double range, double x, double y) {
         if (!(range >= 52 && range <= 60 && Math.hypot(x - PARK_X, y - PARK_Y) <= ARRIVAL_IN)) return 0;
         return Math.round(ShotTable.TRIAL_UNALIGNED.ticksPerSecond(range)
-                + ShotTable.trialZoneAdjustment(true, x, y, false)) + 20;
+                + ShotTable.trialZoneAdjustment(true, x, y, false)) + 40;
     }
 
+    // Apply the same transfer correction as TeleOp before the first-ball
+    // reduction. An unsupported table range must keep its zero target.
     public double tableShotTps(double range, double x, double y) {
         double base = rapid && left && stage == Stage.FLOWER_SHOT ? parkShotTps(range, x, y)
                 : stage == Stage.FAR_SHOT ? gardenShotTps(range, x, y) : flowerShotTps(range, x, y);
-        return base;
+        if (!rapidVolley(stage) || base <= 0) return base;
+        double transferBoost = ShotTable.rapidFeedBoost(range, true, x, y);
+        // The ground garden volley overshot on the current field shot. Remove
+        // the transfer boost and lower the table target by another 10 TPS.
+        return stage == Stage.FAR_SHOT ? base + transferBoost - 30 : base + transferBoost;
     }
 
     // The final safety volley is time-limited even if recovery interrupts it.
@@ -510,8 +518,8 @@ public final class GardenTestSequence {
         boolean overspeed = stage == Stage.FAR_SHOT && measured > rapidTarget + 20;
         // The longer parked shot fell short when the next ball followed
         // through a deep load dip. Requalify speed before feeding again.
-        boolean parkDip = finalVolley && open && rapidTarget - measured >= 50;
-        permitted &= !overspeed && !parkDip;
+        boolean wheelDip = open && rapidTarget - measured >= (finalVolley ? 50 : 70);
+        permitted &= !overspeed && !wheelDip;
         open = readiness.rapidDriverFeed(true, permitted, rapidTarget, measured, now, false);
         if (open && firstFeedAt < 0) firstFeedAt = now;
         rapidCommand = readiness.driverCommand(rapidTarget, measured, now);
@@ -523,7 +531,7 @@ public final class GardenTestSequence {
             if (extra > 0) rapidCommand = Math.max(rapidCommand, rapidTarget + extra);
         }
         status = !valid ? "waiting for pose and aim" : overspeed ? "garden overspeed"
-                : parkDip ? "park wheel dip" : !permitted ? "settling aim"
+                : wheelDip ? "wheel dip recovery" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";
     }
 
@@ -689,7 +697,7 @@ public final class GardenTestSequence {
             case FLOWER_COLLECT:
             case FLOWER_FINISH:
                 if (!atGoal) stop("lost flower alignment");
-                else if (stage == Stage.FLOWER_COLLECT && elapsed >= (rapid ? .26 : .85)) {
+                else if (stage == Stage.FLOWER_COLLECT && elapsed >= (rapid ? .38 : .85)) {
                     // Always reseat the loader once on both rapid pickups.
                     if (!rapid && left) {
                         enter(Stage.EXIT_FLOWER, now);
@@ -697,7 +705,7 @@ public final class GardenTestSequence {
                     }
                     firstPassEmpty = likelyEmpty(now);
                     enter(Stage.FLOWER_BACK, now);
-                } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid ? .28 : .90)) {
+                } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid ? .40 : .90)) {
                     boolean empty = firstPassEmpty && likelyEmpty(now);
                     if (left) leftEmpty = empty;
                     if (left || empty || parkForTip) enter(Stage.EXIT_FLOWER, now);
