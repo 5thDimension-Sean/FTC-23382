@@ -107,8 +107,7 @@ public final class GardenTestSequence {
         }
         if (flowerPushStart < 0) flowerPushStart = now;
         long duration = retry ? 300_000_000L : 350_000_000L;
-        // The first retry reached the endpoint window, then the 20% cap let
-        // Pedro settle short of it. Keep the fast approach until contact range.
+        // Keep the left approach fast until the final quarter inch.
         if (rapid && left && forwardIn > .25) return .60;
         if (now - flowerPushStart >= duration) return .20;
         if (rapid) return .60;
@@ -119,15 +118,10 @@ public final class GardenTestSequence {
     public boolean nearGoal(double distance, double headingDeg) {
         if (rapid && stage == Stage.FLOWER_IN)
             return distance <= 1.5 && Math.abs(headingDeg) <= 4;
-        // The aggressive retry aims 0.5 in farther into the top flower
-        // (0.75 in for the left flower). Keep a little margin for the short
-        // contact push so a near-arrival doesn't route straight to EXIT_FLOWER.
-        if (rapid && stage == Stage.FLOWER_RETURN)
-            return distance <= 2.0 && Math.abs(headingDeg) <= 4;
-        // The top flower must always get a shot attempt after its intake passes.
-        // The intake path may finish short, so accept the full contact-push range
-        // while the turret still aims from the measured robot pose.
-        if (rapid && !left && (stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT))
+        // A settled push can finish short. Keep the intake running there,
+        // with the top shot aimed from the measured pose.
+        if (rapid && (left ? stage == Stage.FLOWER_COLLECT
+                : stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT))
             return distance <= 5.0 && Math.abs(headingDeg) <= 4;
         if (rapid && left && (stage == Stage.LEFT_SHOT_RETURN || stage == Stage.FLOWER_SHOT))
             return distance <= ARRIVAL_IN && Math.abs(headingDeg) <= 4;
@@ -179,13 +173,12 @@ public final class GardenTestSequence {
     }
 
     // A prior run stopped 3.85 inches short. Require a completed push and
-    // sustained stillness before backing away. A second miss clears the flower.
+    // sustained stillness before switching to stationary collection.
     private long shortSince = -1;
     public boolean shortContact(long now, double forward, double lateral, double turn,
                                 double speed, double yawRate) {
-        boolean retry = stage == Stage.FLOWER_RETURN;
-        if (!rapid || (!retry && stage != Stage.FLOWER_IN) || flowerPushStart < 0
-                || !(forward > .5 && forward <= (retry ? 4 : 4.5) && Math.abs(lateral) <= .75
+        if (!rapid || stage != Stage.FLOWER_IN || flowerPushStart < 0
+                || !(forward > .5 && forward <= 4.5 && Math.abs(lateral) <= .75
                 && Math.abs(turn) <= 4 && speed < 2 && Math.abs(yawRate) < 4)) {
             shortSince = -1;
             return false;
@@ -196,7 +189,7 @@ public final class GardenTestSequence {
 
     private boolean shortPushComplete(long now) {
         return shortSince >= 0 && now - shortSince >= 200_000_000L
-                && now - flowerPushStart >= (stage == Stage.FLOWER_RETURN ? 300_000_000L : 350_000_000L);
+                && now - flowerPushStart >= 350_000_000L;
     }
 
     // A short flower path can stay busy while the chassis rests against the flower.
@@ -220,7 +213,7 @@ public final class GardenTestSequence {
 
     private int emptySamples;
     private long emptySince = -1, lastFlower = -1;
-    private boolean firstPassEmpty, leftEmpty;
+    private boolean leftEmpty;
 
     // Keep breakaway power, easing down before the rollers contact the garden.
     public static double gardenSpeed(double remaining) {
@@ -253,12 +246,12 @@ public final class GardenTestSequence {
         return target + 30;
     }
 
-    // A sustained unloaded signature on both passes is evidence of an empty pickup.
-    // Unknown or stale readings are not evidence of an empty flower.
+    // Only a sustained unloaded reading can cancel the parked volley.
+    // The left flower now has one continuous collection window.
     public boolean likelyEmpty(long now) {
-        // Both short dwells must independently show unloaded rollers to skip a volley.
-        return emptySamples >= (rapid ? 4 : 8) && now - lastFlower <= 150_000_000L
-                && lastFlower - emptySince >= (rapid ? 180_000_000L : 600_000_000L);
+        boolean shortDwell = rapid && !left;
+        return emptySamples >= (shortDwell ? 4 : 8) && now - lastFlower <= 150_000_000L
+                && lastFlower - emptySince >= (shortDwell ? 180_000_000L : 600_000_000L);
     }
     private long lightSince = -1, lastSample = -1;
     private int lightSamples;
@@ -440,7 +433,7 @@ public final class GardenTestSequence {
         // the measured tag correction and lower only its wheel target further.
         if (stage == Stage.FAR_SHOT) return base + transferBoost - 50;
         // The first flower is the top flower, before the left flower trip.
-        return base + transferBoost - (stage == Stage.FLOWER_SHOT && !left ? 10 : 0);
+        return base + transferBoost - (left ? 0 : 20);
     }
 
     // The final safety volley is time-limited even if recovery interrupts it.
@@ -542,11 +535,12 @@ public final class GardenTestSequence {
         else if (readySince < 0) readySince = now;
         boolean permitted = valid && (feedNs > 0 || now - readySince >= aimDwellNs());
         rapidTarget = readiness.burstTarget(target, measured);
-        // Preload and garden use the same recovery rules at their own targets.
+        // Garden speed reports move in 20 TPS steps. The nearest reading
+        // (1420 for a 1414 target) must not repeatedly close the blocker.
         boolean limitRecovery = stage == Stage.FAR_SHOT;
         if (limitRecovery) {
-            if (measured > rapidTarget + 5) overspeedLock = true;
-            else if (measured <= rapidTarget - 5) overspeedLock = false;
+            if (measured > rapidTarget + 10) overspeedLock = true;
+            else if (measured <= rapidTarget) overspeedLock = false;
         }
         // The longer parked shot fell short when the next ball followed
         // through a deep load dip. Requalify speed before feeding again.
@@ -707,51 +701,33 @@ public final class GardenTestSequence {
                 else enter(Stage.FLOWER_IN, now);
                 break;
             case FLOWER_IN:
+                if (!pathDone) break;
+                if (rapid && !left && !atGoal) enter(Stage.FLOWER_FINISH, now);
+                else if (atGoal || (rapid && shortPushComplete(now))) enter(Stage.FLOWER_COLLECT, now);
+                else stop("missed flower waypoint");
+                break;
             case FLOWER_BACK:
             case FLOWER_RETURN:
                 if (!pathDone) break;
-                if (rapid && !left && !atGoal) {
-                    // Do not repeat the top-flower intake check after the first
-                    // pass; continue to the shot even when that pass ends short.
-                    firstPassEmpty = true;
-                    enter(Stage.FLOWER_FINISH, now);
-                } else if (rapid && !atGoal && shortPushComplete(now)) {
-                    if (stage == Stage.FLOWER_IN) {
-                        firstPassEmpty = true;
-                        enter(Stage.FLOWER_BACK, now);
-                    } else {
-                        if (left) leftEmpty = true;
-                        enter(Stage.EXIT_FLOWER, now);
-                    }
-                } else if (!atGoal) stop("missed flower waypoint");
-                else if (stage == Stage.FLOWER_IN) enter(Stage.FLOWER_COLLECT, now);
+                if (!atGoal) stop("missed flower waypoint");
                 else enter(stage == Stage.FLOWER_BACK ? Stage.FLOWER_RETURN : Stage.FLOWER_FINISH, now);
                 break;
             case FLOWER_COLLECT:
+                if (!atGoal) stop("lost flower alignment");
+                else if (left) {
+                    // Keep both former intake dwells together, without reversing into a second push.
+                    if (elapsed >= (rapid ? .78 : .85)) {
+                        leftEmpty = rapid && likelyEmpty(now);
+                        enter(Stage.EXIT_FLOWER, now);
+                    }
+                } else if (elapsed >= (rapid ? .38 : .85)) {
+                    enter(rapid ? Stage.FLOWER_FINISH : Stage.FLOWER_BACK, now);
+                }
+                break;
             case FLOWER_FINISH:
                 if (!atGoal) stop("lost flower alignment");
-                else if (stage == Stage.FLOWER_COLLECT && elapsed >= (rapid ? .38 : .85)) {
-                    if (!rapid && left) {
-                        enter(Stage.EXIT_FLOWER, now);
-                        break;
-                    }
-                    firstPassEmpty = likelyEmpty(now);
-                    // The top flower gets one intake pass. Remove the second
-                    // back-and-retry check that was leaving the robot in contact.
-                    enter(rapid && !left ? Stage.FLOWER_FINISH : Stage.FLOWER_BACK, now);
-                } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid ? .40 : .90)) {
-                    boolean empty = firstPassEmpty && likelyEmpty(now);
-                    if (left) {
-                        leftEmpty = empty;
-                        enter(Stage.EXIT_FLOWER, now);
-                    } else if (parkForTip) {
-                        enter(Stage.EXIT_FLOWER, now);
-                    } else {
-                        // Always attempt the top flower volley, even when the
-                        // intake current did not confirm a ball load.
-                        enter(Stage.FLOWER_SHOT, now);
-                    }
-                }
+                else if (elapsed >= (rapid ? .40 : .90))
+                    enter(parkForTip ? Stage.EXIT_FLOWER : Stage.FLOWER_SHOT, now);
                 break;
             case FLOWER_CLEAR:
                 if (rapid && left) {

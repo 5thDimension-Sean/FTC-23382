@@ -91,7 +91,7 @@ public abstract class RedNectarAuto extends OpMode {
         cross = route[1].with(Constants.foresightConfig.maxPathSpeed.at(1.0));
         squareUp = route[2];
         flower = route[3];
-        leftIntake = route[4]; // Forward speed is capped per update, including the return.
+        leftIntake = route[4]; // Forward speed is capped per update.
         Pose pickup = garden.endPose();
         Pose retreat = new Pose(pickup.x() + 4, pickup.y(), Math.PI);
         backUp = Paths.line(pickup, retreat).constant(Math.PI)
@@ -115,7 +115,7 @@ public abstract class RedNectarAuto extends OpMode {
         preloadTrimTps = Math.max(-200, Math.min(0, preloadTrimTps + 20 * step));
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
         telemetry.addData("Preload G1 D-pad up/down", "%.0f TPS (%+d trim)", target, preloadTrimTps);
-        if (rapid) telemetry.addLine("Paired preload; rapid garden and flowers | direct garden exit | quick retry at each flower");
+        if (rapid) telemetry.addLine("Paired preload | rapid garden and flowers | one pass per flower");
         else telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light or partial load" : "Log only");
         drive.localizer.update();
         aim(HOME);
@@ -184,7 +184,6 @@ public abstract class RedNectarAuto extends OpMode {
 
     private Path flowerGoal(Stage stage) {
         if (!test.leftFlower()) return flower;
-        if (stage == Stage.FLOWER_FINISH) return flowerReturn;
         return stage == Stage.FLOWER_SHOT ? leftShot : leftIntake;
     }
 
@@ -255,7 +254,10 @@ public abstract class RedNectarAuto extends OpMode {
                 || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT
                 || stage == Stage.FAR_CLEAR || stage == Stage.FLOWER_CLEAR || test.preSpinTps() > 0;
         double desired = shootingStage ? sensors.feedforward(nominal) : nominal;
-        if (Math.abs(desired - appliedF) >= .15 || (desired == nominal && appliedF != nominal)) {
+        // A 0.15 kF step is over 1% at 13 V. Track smaller voltage changes
+        // during the rapid volleys without scaling the target speed twice.
+        double minChange = rapid && (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_SHOT) ? .05 : .15;
+        if (Math.abs(desired - appliedF) >= minChange || (desired == nominal && appliedF != nominal)) {
             gun.setTeleOpFlywheelFeedforward(desired, true);
             appliedF = desired;
         }
@@ -412,13 +414,9 @@ public abstract class RedNectarAuto extends OpMode {
                 atGoal &= Math.abs(lateral) <= .75;
             }
             if (moving) {
-                // Start reversing the command near the end of the short pullback.
-                // The intake stays on and the blocker stays closed through the reversal.
-                boolean reverseNow = rapid && before == Stage.FLOWER_BACK && atGoal && miss <= .5;
                 boolean correcting = test.correcting();
                 done = test.endpointDone(drive.isBusy(), atGoal);
-                if (reverseNow) done = true;
-                else if ((correcting || (flowerLeg && done) || before == Stage.SQUARE_UP || before == Stage.LEFT_APPROACH
+                if ((correcting || (flowerLeg && done) || before == Stage.SQUARE_UP || before == Stage.LEFT_APPROACH
                         || before == Stage.LEFT_SHOT_RETURN || before == Stage.CROSS) && atGoal) {
                     // Do not advance while coasting through the arrival window.
                     Velocity v = drive.velocity();
@@ -430,7 +428,7 @@ public abstract class RedNectarAuto extends OpMode {
                     done = flowerLeg ? test.settledFlower(sampleTime, atGoal ? miss : Double.POSITIVE_INFINITY, speedIn, turnRate)
                             : speedIn < 2 && Math.abs(turnRate) < 4;
                 }
-                if (rapid && (before == Stage.FLOWER_IN || before == Stage.FLOWER_RETURN)) {
+                if (rapid && before == Stage.FLOWER_IN) {
                     Velocity v = drive.velocity();
                     double dx = end.x() - pose.x(), dy = end.y() - pose.y();
                     if (test.shortContact(sampleTime, test.leftFlower() ? -dx : dy, test.leftFlower() ? dy : dx,
@@ -497,18 +495,13 @@ public abstract class RedNectarAuto extends OpMode {
                         : Paths.line(pose, RED_PARK).constant(test.leftFlower() ? RED_PARK.heading() : Math.PI / 2)
                         .with(Constants.foresightConfig.maxPathSpeed.at(1.0));
             } else if (stage == Stage.FLOWER_BACK) {
-                double back = rapid ? 3.25 : GardenTestSequence.FLOWER_PULLBACK_IN;
+                double back = GardenTestSequence.FLOWER_PULLBACK_IN;
                 Pose pullback = test.leftFlower() ? new Pose(pose.x() + back, pose.y(), Math.PI)
                         : new Pose(pose.x(), pose.y() - back, Math.PI / 2);
                 flowerBack = Paths.line(pose, pullback).constant(pullback.heading())
-                        .with(Constants.foresightConfig.maxPathSpeed.at(rapid ? .50 : GardenTestSequence.FLOWER_BACK_SPEED));
+                        .with(Constants.foresightConfig.maxPathSpeed.at(GardenTestSequence.FLOWER_BACK_SPEED));
             } else if (stage == Stage.FLOWER_RETURN) {
                 Pose contact = flowerGoal(stage).endPose();
-                // Move the second pass farther into the balls. Left intake faces -X.
-                if (rapid && test.leftFlower())
-                    contact = new Pose(contact.x() - .75, contact.y(), contact.heading());
-                else if (rapid)
-                    contact = new Pose(contact.x(), contact.y() + .5, contact.heading());
                 flowerReturn = Paths.line(pose, contact).constant(contact.heading());
             }
             if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {

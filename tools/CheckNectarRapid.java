@@ -12,16 +12,16 @@ public class CheckNectarRapid {
         if (!ok) throw new AssertionError(message);
     }
 
-    private static void run(boolean retry, boolean empty, boolean shortPush) {
+    private static void run(boolean lateLoad, boolean empty, boolean shortPush) {
         GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
         int preloadOpens = 0;
-        int backs = 0, volleys = 0, started = 0, flowers = 0;
+        int volleys = 0, started = 0, flowers = 0;
         boolean leftAggressiveChecked = false;
         for (int ms = 0; ms < 29500 && s.stage() != STOPPED; ms += 10) {
             long now = ms * MS;
             Stage before = s.stage();
             // Replay the 12:03 run that previously went straight to park.
-            boolean lateExit = before == EXIT_FLOWER && !s.leftFlower() && !retry && !shortPush;
+            boolean lateExit = before == EXIT_FLOWER && !s.leftFlower() && !lateLoad && !shortPush;
             if (lateExit) {
                 ms = 20530;
                 now = ms * MS;
@@ -36,12 +36,13 @@ public class CheckNectarRapid {
                 check(s.loaderDown(), "missed crossing midpoint");
             }
             if (before == LEFT_APPROACH) s.leftPosition(74);
-            if (before == FLOWER_IN || before == FLOWER_RETURN) {
+            check(before != FLOWER_BACK && before != FLOWER_RETURN, "unexpected flower retry");
+            if (before == FLOWER_IN) {
                 check(s.loaderDown(), "loader up on entry");
                 check(s.nearGoal(1.3, 0) && !s.nearGoal(1.51, 0) && !s.nearGoal(1.3, 5),
                         "flower contact window");
                 double cap = s.flowerSpeed(now, 3.85, 0, 0);
-                if (before == FLOWER_IN && s.leftFlower() && !leftAggressiveChecked) {
+                if (s.leftFlower() && !leftAggressiveChecked) {
                     check(s.flowerSpeed(now + 500 * MS, 1.0, 0, 0) == .60,
                             "second flower keeps aggressive contact speed");
                     check(s.flowerSpeed(now + 500 * MS, .5, 0, 0) == .60,
@@ -52,19 +53,20 @@ public class CheckNectarRapid {
                     check(cap == .60, "push");
                     check(s.flowerSpeed(now, 3, .8, 0) == .20, "sideways push");
                 }
-                if (shortPush && (before == FLOWER_IN || empty)) {
+                if (shortPush) {
                     atGoal = false;
                     arrived = s.shortContact(now, 3.85, 0, 0, 0, 0);
-                    check(arrived == (elapsed >= (before == FLOWER_IN ? 360 : 310)), "short push recovery");
+                    check(arrived == (elapsed >= 360), "short push recovery");
                 }
             }
             if (before == FLOWER_COLLECT || before == FLOWER_FINISH) {
+                check(s.loaderDown() && s.intakeRunning() && !s.open(), "collection outputs");
+                if (shortPush) atGoal = s.nearGoal(3.85, 0);
                 if (elapsed % 60 == 0) {
-                    if (empty || (retry && before == FLOWER_COLLECT)) s.observe(now, .7, .8, 1900, 1920);
+                    if (empty || (lateLoad && elapsed < 420)) s.observe(now, .7, .8, 1900, 1920);
                     else s.observe(now, 1.25, 1.15, 1720, 1760);
                 }
             }
-            if (before == FLOWER_BACK) check(s.loaderDown(), "loader lost on retry");
             if (before == LEFT_SHOT_RETURN || before == PARK) check(!s.loaderDown(), "loader still down");
             boolean aligned = !s.rapidTransfer() || elapsed < 900 || elapsed >= 1100;
             boolean wasOpen = s.open();
@@ -76,7 +78,7 @@ public class CheckNectarRapid {
                 double x = before == FAR_SHOT || s.leftFlower() ? 37 : 44;
                 double y = x == 37 ? 120.25 : 128;
                 target = s.tableShotTps(34, x, y);
-                double trim = before == FAR_SHOT ? -50 : -10;
+                double trim = before == FAR_SHOT ? -50 : -20;
                 double boost = target - GardenTestSequence.farTps(34, x, y) - 20 - trim;
                 check(boost > 0 && boost < 20, "partial boost at Nectar shot");
                 check(s.tableShotTps(34, 12, 132) == GardenTestSequence.farTps(34, 12, 132) + 40 + trim,
@@ -98,7 +100,8 @@ public class CheckNectarRapid {
             if (before == s.stage()) continue;
             started = ms;
             if (s.stage() == FLOWER_IN) flowers++;
-            if (s.stage() == FLOWER_BACK) backs++;
+            if (before == FLOWER_COLLECT && s.leftFlower())
+                check(s.stage() == EXIT_FLOWER && elapsed == 780, "left pickup must exit after one dwell");
             if (s.stage() == CLEAR_SHOT || s.stage() == FAR_CLEAR || s.stage() == FLOWER_CLEAR) {
                 if (s.stage() == CLEAR_SHOT) {
                     check(before == PRELOAD && !s.rapidTransfer() && preloadOpens == 4, "paired preload");
@@ -109,9 +112,9 @@ public class CheckNectarRapid {
             }
         }
         check(s.reason().contains("complete"), "failed at " + s.stage() + " " + s.reason());
-        check(flowers == 2 && backs == 2, "flower retries " + backs);
+        check(flowers == 2, "flower entries " + flowers);
         check(leftAggressiveChecked, "second flower aggression not checked");
-        check(volleys == (empty ? 2 : 4), "volleys " + volleys);
+        check(volleys == (empty ? 3 : 4), "volleys " + volleys);
     }
 
     private static void checkParkDip() {
@@ -221,6 +224,8 @@ public class CheckNectarRapid {
         check(s.wheelCommand(1465, 1300) >= 1465, "lost recovery command");
         s.update((ms+220)*MS, true, true, 1465, 1460, false, true);
         check(s.open() && s.wheelCommand(1465, 1460) <= 1472.5, "late boost");
+        s.update((ms+230)*MS, true, true, 1465, 1471, false, true);
+        check(s.open(), "6 TPS encoder variation interrupted garden feed");
         s.update((ms+240)*MS, true, true, 1465, 1500, false, true);
         check(!s.open() && s.wheelCommand(1465, 1500) <= 1465, "garden overspeed");
         s.update((ms+260)*MS, true, true, 1465, 1460, false, true);
@@ -294,7 +299,7 @@ public class CheckNectarRapid {
         run(true, false, false);
         run(true, true, false);
         run(false, false, true);
-        run(true, true, true); // Both physical pushes stop short at both flowers.
+        run(true, true, true); // Single intake pass stops short at both flowers.
         System.out.println("Paired preload, rapid table feeds, missed pickups, short contact, both flowers and park passed");
     }
 }

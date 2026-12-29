@@ -66,7 +66,7 @@ public enum AutoPaths {
             Paths.line(shot, square).constant(angle(90))
                     .with(Constants.foresightConfig.maxPathSpeed.at(.45)),
             Paths.line(square, point(44, 128)).constant(angle(90)),
-            Paths.line(left, point(rapid ? 12.25 : 14.5, 47)).constant(angle(180))
+            Paths.line(left, point(rapid ? 12.10 : 14.5, 47)).constant(angle(180))
         };
     }
 
