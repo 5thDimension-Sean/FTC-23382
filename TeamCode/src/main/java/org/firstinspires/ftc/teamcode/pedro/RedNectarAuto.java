@@ -27,7 +27,6 @@ public abstract class RedNectarAuto extends OpMode {
     }
 
     private static final Pose HOME = new Pose(31.5, 6.5, Math.PI);
-    private static final double PRELOAD_LEFT_DEG = 6.0;
     private final ShooterIndicator indicator = new ShooterIndicator();
     private final NectarInventory inventory = new NectarInventory();
     private final turret gun = new turret();
@@ -99,9 +98,13 @@ public abstract class RedNectarAuto extends OpMode {
         retryEnabled = !rapid && GardenTestSequence.DEFAULT_RETRY_ENABLED;
     }
 
+    private double preloadTrimDeg() {
+        return GardenTestSequence.preloadTrimDeg(rapid, test == null ? 0 : test.pulses());
+    }
+
     private void aim(Pose pose) {
         gun.trackHive(drive.pose(), telemetry, true);
-        gun.aimAtHive(pose, true, PRELOAD_LEFT_DEG, telemetry);
+        gun.aimAtHive(pose, true, preloadTrimDeg(), telemetry);
         aimField.update(pose, Constants.turretPivot(pose), Constants.hiveCellTarget(true, false), gun.tagConfirmed());
     }
 
@@ -147,7 +150,7 @@ public abstract class RedNectarAuto extends OpMode {
     }
 
     private boolean near(Pose pose, Pose goal) {
-        return test.nearGoal(Math.hypot(pose.x() - goal.x(), pose.y() - goal.y()), headingErrorDeg(pose, goal));
+        return test.nearGoalXY(goal.x() - pose.x(), goal.y() - pose.y(), headingErrorDeg(pose, goal));
     }
 
     private Path pathFor(Stage stage) {
@@ -420,9 +423,10 @@ public abstract class RedNectarAuto extends OpMode {
         boolean done = false;
         if (goalPath != null && ready && test.stage() != Stage.STOPPED) {
             Pose end = goalPath.endPose();
-            double miss = Math.hypot(end.x() - pose.x(), end.y() - pose.y());
+            double dx = end.x() - pose.x(), dy = end.y() - pose.y();
+            double miss = Math.hypot(dx, dy);
             double turn = headingErrorDeg(pose, end);
-            atGoal = test.nearGoal(miss, turn);
+            atGoal = test.nearGoalXY(dx, dy, turn);
             if (before == Stage.FLOWER_IN || before == Stage.FLOWER_RETURN) {
                 double lateral = test.leftFlower() ? pose.y() - end.y() : pose.x() - end.x();
                 atGoal &= Math.abs(lateral) <= .75;
@@ -444,7 +448,6 @@ public abstract class RedNectarAuto extends OpMode {
                 }
                 if (rapid && before == Stage.FLOWER_IN) {
                     Velocity v = drive.velocity();
-                    double dx = end.x() - pose.x(), dy = end.y() - pose.y();
                     if (test.shortContact(sampleTime, test.leftFlower() ? -dx : dy, test.leftFlower() ? dy : dx,
                             turn, Math.hypot(v.vx, v.vy), Math.toDegrees(v.omega))) done = true;
                 }
@@ -557,9 +560,8 @@ public abstract class RedNectarAuto extends OpMode {
         if (preload) {
             if (before != Stage.PRELOAD) aim(pose);
             if (!wasOpen && test.open()) {
-                RobotLog.ii("Red2Preload", "%s pose=%s turretCmd=%.2f trim=%.1f upright=%b actual=%.0f target=%.0f",
-                        rapid ? "feedMs=" + test.feedMs() : "ball=" + (test.pulses()+1),
-                        pose, gun.commandedAngleDegrees(), PRELOAD_LEFT_DEG,
+                RobotLog.ii("Red2Preload", "ball=%d pose=%s turretCmd=%.2f trim=%.2f upright=%b actual=%.0f target=%.0f",
+                        test.pulses() + 1, pose, gun.commandedAngleDegrees(), preloadTrimDeg(),
                         gun.isHiveCellUpright(true), speed, target);
             }
         }

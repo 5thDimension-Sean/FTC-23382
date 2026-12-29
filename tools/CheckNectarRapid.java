@@ -62,6 +62,16 @@ public class CheckNectarRapid {
             if (before == FLOWER_COLLECT || before == FLOWER_FINISH) {
                 check(s.loaderDown() && s.intakeRunning() && !s.open(), "collection outputs");
                 if (shortPush) atGoal = s.nearGoal(3.85, 0);
+                if (before == FLOWER_COLLECT && !s.leftFlower()) {
+                    // 18:45 run: reached (44.35,127.34), then rolled back within 335 ms.
+                    double x = elapsed < 330 ? 44.352 : 44.297;
+                    double y = elapsed < 330 ? 127.342 : 125.441;
+                    atGoal = s.nearGoalXY(44 - x, 128 - y, -.95);
+                    check(atGoal, "top flower rollback canceled collection");
+                    check(!s.nearGoalXY(.8, 2.56, 0) && !s.nearGoalXY(0, -2.56, 0)
+                            && !s.nearGoalXY(0, 5.01, 0) && !s.nearGoalXY(0, 2.56, 4.1),
+                            "sideways, forward, distance and heading limits");
+                }
                 if (elapsed % 60 == 0) {
                     if (empty || (lateLoad && elapsed < 420)) s.observe(now, .7, .8, 1900, 1920);
                     else s.observe(now, 1.25, 1.15, 1720, 1760);
@@ -102,7 +112,12 @@ public class CheckNectarRapid {
             s.update(now, true, aligned, target, measured, arrived, atGoal);
             if (table && elapsed == 1200) check(!s.open(), "recovery overspeed " + before);
             if (table && elapsed == 1210) check(s.open(), "nearest speed did not reopen " + before);
-            if (before == PRELOAD && !wasOpen && s.open()) preloadOpens++;
+            if (before == PRELOAD && !wasOpen && s.open()) {
+                check(GardenTestSequence.preloadTrimDeg(true, s.pulses()) == (preloadOpens == 0 ? 4.75 : 6),
+                        "first pulse trim leaked to another ball");
+                check(GardenTestSequence.preloadTrimDeg(false, s.pulses()) == 6, "paired route trim");
+                preloadOpens++;
+            }
             if (lateExit) check(s.stage() == LEFT_APPROACH, "skipped left flower at 20.53 s");
             if (s.open()) {
                 check(s.shooting() && aligned && measured > 1100, "unsafe open");
@@ -245,6 +260,14 @@ public class CheckNectarRapid {
         check(!s.open() && s.wheelCommand(1465, 1500) <= 1465, "garden overspeed");
         s.update((ms+260)*MS, true, true, 1465, 1460, false, true);
         check(s.open(), "garden recovery");
+        for (int dt = 270; dt <= 820; dt += 10) {
+            s.update((ms+dt)*MS, true, true, 1465, 1460, false, true);
+            check(s.open(), "late taper changed blocker threshold");
+            double command = s.wheelCommand(1465, 1460);
+            if (s.feedMs() < 500) check(command >= 1465, "early garden reduction");
+            else check(command <= 1455, "late recovery command");
+        }
+        check(s.feedMs() >= 500, "late garden window not exercised");
     }
 
     private static void checkRecovery() {

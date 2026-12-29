@@ -114,6 +114,18 @@ public final class GardenTestSequence {
         return retry ? .40 : .50;
     }
 
+    private static final double FLOWER_SETTLE_IN = 5.0;
+
+    /** Signed field error is goal minus measured pose, in inches. */
+    public boolean nearGoalXY(double dx, double dy, double headingDeg) {
+        double distance = Math.hypot(dx, dy);
+        // At the top flower the chassis can roll back along -Y after drive.stop().
+        // Allow the finish window early only while still in the approach lane.
+        if (rapid && !left && stage == Stage.FLOWER_COLLECT && dy > 0 && Math.abs(dx) <= .75)
+            return distance <= FLOWER_SETTLE_IN && Math.abs(headingDeg) <= 4;
+        return nearGoal(distance, headingDeg);
+    }
+
     // The table volley uses the measured pivot and tag trim, not the nominal endpoint.
     public boolean nearGoal(double distance, double headingDeg) {
         if (rapid && stage == Stage.FLOWER_IN)
@@ -122,7 +134,7 @@ public final class GardenTestSequence {
         // with the top shot aimed from the measured pose.
         if (rapid && (left ? stage == Stage.FLOWER_COLLECT
                 : stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT))
-            return distance <= 5.0 && Math.abs(headingDeg) <= 4;
+            return distance <= FLOWER_SETTLE_IN && Math.abs(headingDeg) <= 4;
         if (rapid && left && (stage == Stage.LEFT_SHOT_RETURN || stage == Stage.FLOWER_SHOT))
             return distance <= ARRIVAL_IN && Math.abs(headingDeg) <= 4;
         boolean crossing = stage == Stage.LEFT_SHOT_RETURN || (left && stage == Stage.FLOWER_SHOT) || stage == Stage.CROSS || stage == Stage.FAR_SHOT || stage == Stage.FAR_CLEAR;
@@ -150,6 +162,11 @@ public final class GardenTestSequence {
     }
 
     private boolean preloadRestart;
+
+    // Pre-aim the first ball slightly right, then restore the normal trim in the gap.
+    public static double preloadTrimDeg(boolean rapid, int completedPulses) {
+        return rapid && completedPulses == 0 ? 4.75 : 6.0;
+    }
 
     // The robot is stationary here. Close an interrupted pulse exactly once.
     public void pausePreload(long now) {
@@ -549,7 +566,10 @@ public final class GardenTestSequence {
             double extra = Math.min(45, Math.max(0, rapidTarget - measured - 20));
             if (extra > 0) rapidCommand = Math.max(rapidCommand, rapidTarget + extra);
         }
-        rapidCommand = taperedCommand(rapidTarget, measured, rapidCommand);
+        // The garden wheel climbed to 1440 on a 1394 target after 571 ms of
+        // open time. Ease the late recovery command without moving feed thresholds.
+        boolean lateGarden = stage == Stage.FAR_SHOT && feedNs >= 500_000_000L;
+        rapidCommand = taperedCommand(rapidTarget - (lateGarden ? 10 : 0), measured, rapidCommand);
         status = !valid ? "waiting for pose and aim" : overspeedLock ? "speed settling"
                 : wheelDip ? "wheel dip recovery" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";
