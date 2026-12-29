@@ -131,7 +131,7 @@ public class CheckNectarRapid {
             started = ms;
             if (s.stage() == FLOWER_IN) flowers++;
             if (before == FLOWER_COLLECT && s.leftFlower())
-                check(s.stage() == EXIT_FLOWER && elapsed == 780, "left pickup must exit after one dwell");
+                check(s.stage() == EXIT_FLOWER && elapsed == 1250, "left pickup must exit after one dwell");
             if (s.stage() == CLEAR_SHOT || s.stage() == FAR_CLEAR || s.stage() == FLOWER_CLEAR) {
                 if (s.stage() == CLEAR_SHOT) {
                     check(before == PRELOAD && !s.rapidTransfer() && preloadOpens == 4, "paired preload");
@@ -147,6 +147,23 @@ public class CheckNectarRapid {
         check(volleys == 4, "pickup readings canceled a volley " + volleys);
     }
 
+    private static void checkPickupTime(int arrival, int expected) {
+        GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
+        for (int ms = 0; ms < arrival; ms += 10) {
+            if (s.stage() == CROSS) s.crossingPosition(70, 7, 120.25);
+            if (s.stage() == LEFT_APPROACH) s.leftPosition(74);
+            if (s.stage() == FLOWER_IN && s.leftFlower()) break;
+            s.update(ms * MS, true, true, 1420, 1400, true, true);
+        }
+        s.update(arrival * MS, true, true, 1420, 1400, true, true);
+        for (int dt = 10; dt <= expected; dt += 10) {
+            check(s.stage() == FLOWER_COLLECT && s.leftFlower() && s.intakeRunning()
+                    && s.loaderDown() && !s.open(), "left dwell " + dt);
+            s.update((arrival + dt) * MS, true, true, 1420, 1400, true, true);
+        }
+        check(s.stage() == EXIT_FLOWER, "late pickup held past " + expected);
+    }
+
     private static void checkParkDip() {
         GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
         for (int ms = 0; ms < 29000; ms += 10) {
@@ -155,10 +172,14 @@ public class CheckNectarRapid {
             s.update(ms*MS, true, true, preload ? 1420 : 1491,
                     preload ? 1400 : s.stage() == FAR_SHOT ? 1460 : 1480, true, true);
             if (!s.leftFlower() || !s.open()) continue;
-            s.update((ms+100)*MS, true, true, 1491, 1440, false, true);
+            s.update((ms+80)*MS, true, true, 1491, 1440, false, true);
             check(s.open(), "ordinary speed ripple");
+            s.update((ms+100)*MS, true, true, 1491, 1480, false, true);
+            check(!s.open() && s.feedMs() == 100, "first parked pulse");
             s.update((ms+200)*MS, true, true, 1491, 1380, false, true);
             check(!s.open() && s.wheelCommand(1491, 1380) > 1491, "park dip");
+            s.update((ms+440)*MS, true, true, 1491, 1480, false, true);
+            check(!s.open() && s.feedMs() == 100, "early feed during recovery");
             s.update((ms+500)*MS, true, true, 1491, 1460, false, true);
             check(!s.open(), "premature park feed");
             s.update((ms+900)*MS, true, true, 1491, 1480, false, true);
@@ -331,6 +352,9 @@ public class CheckNectarRapid {
         check(GardenTestSequence.parkShotTps(56.55, 10.62, 121.5) > 1400, "park speed");
         check(GardenTestSequence.parkShotTps(56.55, 37, 120) == 0, "wrong position");
         check(GardenTestSequence.parkShotTps(34, 10.62, 121.5) == 0, "wrong range");
+        checkPickupTime(19950, 1250);
+        checkPickupTime(21250, 1000);
+        checkPickupTime(22000, 780);
         checkParkDip();
         checkFinalPark();
         run(false, false, false);

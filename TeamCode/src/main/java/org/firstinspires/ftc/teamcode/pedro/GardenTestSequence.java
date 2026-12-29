@@ -83,6 +83,9 @@ public final class GardenTestSequence {
     private static final long LEFT_FEED_LIMIT_NS = 27_650_000_000L;
     // Rapid finishes in place. Reserve time only for closing the blocker.
     private static final long PARKED_FEED_LIMIT_NS = 29_250_000_000L;
+    // From the left pickup, allow 3.5 s to reach park, 1 s to aim and
+    // the full final feed window. Only the extra pickup time is optional.
+    private static final long LEFT_EXTENSION_END_NS = 22_250_000_000L;
     private long settledSince = -1, lastSettleSample = -1;
 
     public static final double ARRIVAL_IN = 1.25;
@@ -453,6 +456,9 @@ public final class GardenTestSequence {
     // The final safety volley is time-limited even if recovery interrupts it.
     private static final long FINAL_BURST_NS = 1_300_000_000L;
     private static final long FINAL_WINDOW_NS = 2_500_000_000L;
+    private static final long PARK_FIRST_PULSE_NS = 100_000_000L;
+    private static final long PARK_RECOVERY_NS = 350_000_000L;
+    private long parkClosedAt = -1;
     private long firstFeedAt = -1;
 
     private long aimDwellNs() {
@@ -488,6 +494,7 @@ public final class GardenTestSequence {
             pulses = 0;
             feedNs = 0;
             firstFeedAt = -1;
+            parkClosedAt = -1;
             lastFeedUpdate = now;
             // Carry pre-spin across the transition until the next measured target.
             rapidCommand = preSpinTps();
@@ -549,6 +556,12 @@ public final class GardenTestSequence {
         else if (readySince < 0) readySince = now;
         boolean permitted = valid && (feedNs > 0 || now - readySince >= aimDwellNs());
         rapidTarget = readiness.burstTarget(target, measured);
+        // The parked wheel dipped to 1360 TPS after the first opening. Close
+        // before the next ball can follow it, then requalify at full speed.
+        if (finalVolley && firstFeedAt >= 0 && parkClosedAt < 0
+                && now - firstFeedAt >= PARK_FIRST_PULSE_NS) parkClosedAt = now;
+        boolean parkRecovery = parkClosedAt >= 0 && now - parkClosedAt < PARK_RECOVERY_NS;
+        if (parkClosedAt >= 0 && rapidTarget > 0) rapidTarget = target;
         // Requalify on the nearest 20 TPS encoder reading after a speed spike.
         // The top flower rebounded to 1460 after a dip to 1280 on a 1436 request.
         if (measured > rapidTarget + (stage == Stage.FAR_SHOT ? 10 : 15)) overspeedLock = true;
@@ -556,7 +569,7 @@ public final class GardenTestSequence {
         // The longer parked shot fell short when the next ball followed
         // through a deep load dip. Requalify speed before feeding again.
         boolean wheelDip = open && rapidTarget - measured >= (finalVolley ? 50 : 70);
-        permitted &= !overspeedLock && !wheelDip;
+        permitted &= !parkRecovery && !overspeedLock && !wheelDip;
         open = readiness.rapidDriverFeed(true, permitted, rapidTarget, measured, now, false);
         if (open && firstFeedAt < 0) firstFeedAt = now;
         rapidCommand = readiness.driverCommand(rapidTarget, measured, now);
@@ -570,7 +583,8 @@ public final class GardenTestSequence {
         // open time. Ease the late recovery command without moving feed thresholds.
         boolean lateGarden = stage == Stage.FAR_SHOT && feedNs >= 500_000_000L;
         rapidCommand = taperedCommand(rapidTarget - (lateGarden ? 10 : 0), measured, rapidCommand);
-        status = !valid ? "waiting for pose and aim" : overspeedLock ? "speed settling"
+        status = !valid ? "waiting for pose and aim" : parkRecovery ? "park first shot recovery"
+                : overspeedLock ? "speed settling"
                 : wheelDip ? "wheel dip recovery" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";
     }
@@ -729,8 +743,11 @@ public final class GardenTestSequence {
             case FLOWER_COLLECT:
                 if (!atGoal) stop("lost flower alignment");
                 else if (left) {
-                    // Keep both former intake dwells together, without reversing into a second push.
-                    if (elapsed >= (rapid ? .78 : .85)) enter(Stage.EXIT_FLOWER, now);
+                    // One continuous pass. The ball counter never delays departure.
+                    boolean collected = rapid
+                            ? elapsed >= .78 && (elapsed >= 1.25 || now - started >= LEFT_EXTENSION_END_NS)
+                            : elapsed >= .85;
+                    if (collected) enter(Stage.EXIT_FLOWER, now);
                 } else if (elapsed >= (rapid ? .38 : .85)) {
                     enter(rapid ? Stage.FLOWER_FINISH : Stage.FLOWER_BACK, now);
                 }
