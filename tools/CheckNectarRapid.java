@@ -114,7 +114,7 @@ public class CheckNectarRapid {
         check(s.reason().contains("complete"), "failed at " + s.stage() + " " + s.reason());
         check(flowers == 2, "flower entries " + flowers);
         check(leftAggressiveChecked, "second flower aggression not checked");
-        check(volleys == (empty ? 3 : 4), "volleys " + volleys);
+        check(volleys == 4, "pickup readings canceled a volley " + volleys);
     }
 
     private static void checkParkDip() {

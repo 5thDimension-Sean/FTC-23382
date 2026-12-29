@@ -33,6 +33,7 @@ public abstract class RedNectarAuto extends OpMode {
     // Trial correction for the final flower shot from the parking position.
     private static final double PARK_AIM_DEG = -2.0;
     private final ShooterIndicator indicator = new ShooterIndicator();
+    private final NectarInventory inventory = new NectarInventory();
     private final turret gun = new turret();
     private final intake roller = new intake();
     private final ChainMatchloader matchLoader = new ChainMatchloader();
@@ -70,7 +71,8 @@ public abstract class RedNectarAuto extends OpMode {
         gun.init(hardwareMap);
         gun.useTeleOpFlywheelGains(true);
         appliedF = Constants.TELEOP_FLYWHEEL_KF;
-        indicator.init(hardwareMap);
+        if (rapid) inventory.init(hardwareMap);
+        else indicator.init(hardwareMap);
         initialized = true;
         roller.stop();
         gun.moveBlocker("close");
@@ -109,7 +111,8 @@ public abstract class RedNectarAuto extends OpMode {
 
     @Override public void init_loop() {
         flowerAlign.preview(this);
-        telemetry.addData("Shooter RGB", indicator.status());
+        if (rapid) inventory.report(telemetry);
+        else telemetry.addData("Shooter RGB", indicator.status());
         if (!rapid && gamepad1.aWasPressed()) retryEnabled = !retryEnabled;
         int step = (gamepad1.dpadUpWasPressed() ? 1 : 0) - (gamepad1.dpadDownWasPressed() ? 1 : 0);
         preloadTrimTps = Math.max(-200, Math.min(0, preloadTrimTps + 20 * step));
@@ -280,6 +283,11 @@ public abstract class RedNectarAuto extends OpMode {
         return speedCap;
     }
 
+    private boolean collectingPollen() {
+        return test.intakeRunning() && !test.shooting() && !test.rapidTransfer()
+                && test.stage() != Stage.CLEAR_SHOT;
+    }
+
     @Override public void loop() {
         Stage before = test.stage();
         if (before == Stage.STOPPED) {
@@ -332,7 +340,8 @@ public abstract class RedNectarAuto extends OpMode {
                     drive.drivetrain.stop(true);
                     roller.stop();
                     gun.moveBlocker("close");
-                    indicator.show(ShooterLight.GREEN);
+                    if (rapid) inventory.off();
+                    else indicator.show(ShooterLight.GREEN);
                 }
                 // A single lost sample reset the entire flywheel ramp on CROSS.
                 // Keep only existing pre-spin through a brief drive dropout.
@@ -352,6 +361,7 @@ public abstract class RedNectarAuto extends OpMode {
                 test.resumeAfterBrake(nowNs - brakeStarted);
             }
         }
+        if (rapid) inventory.sample(collectingPollen());
         if (rapid && moving) speedCap = updateDrive(before, path);
         if (moving && nowNs >= nextDriveLog) {
             nextDriveLog = nowNs + 250_000_000L;
@@ -555,8 +565,10 @@ public abstract class RedNectarAuto extends OpMode {
         battery(nowNs, stage);
         gun.setTeleOpVelocity(wheelCommand, speed);
         gun.moveBlocker(test.open() ? "open" : "close");
-        indicator.show(ShooterLight.status(test.open()));
-        telemetry.addData("Shooter RGB", indicator.status());
+        if (!rapid) {
+            indicator.show(ShooterLight.status(test.open()));
+            telemetry.addData("Shooter RGB", indicator.status());
+        }
         if (preload || far || flowerShot || test.preSpinTps() > 0) {
             telemetry.addData("Feed check", "%s / minimum %.0f TPS", test.status(), test.feedFloor());
             if (preload) telemetry.addData("Start heading error", "%+.1f deg / +/-8", headingError);
@@ -572,6 +584,7 @@ public abstract class RedNectarAuto extends OpMode {
         else if (preload || test.rapidTransfer()) roller.runCompetitionFeed(true, false, false, true);
         else if (rapid) roller.runNectarPickup();
         else roller.setPowerGradual(1);
+        if (rapid) inventory.update(stage, test.leftFlower(), collectingPollen(), test.open(), telemetry);
         telemetry.addData("Stage", stage);
         telemetry.addData("Flower", test.leftFlower() ? "Left" : "Top");
         telemetry.addData("Chain loader", "%.4f", matchLoader.position());
@@ -582,8 +595,8 @@ public abstract class RedNectarAuto extends OpMode {
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
         telemetry.addData("Pose", pose);
         if (stage == Stage.PARK) telemetry.addData("Red park", park.endPose());
-        else if (rapid && preload) telemetry.addData("Preload", "Rapid / %.0f TPS", target);
-        else if (rapid) telemetry.addData("Pickup load confirmed", test.flowerLoaded(System.nanoTime()));
+        else if (rapid && preload) telemetry.addData("Preload", "Paired / %.0f TPS", target);
+        else if (rapid) telemetry.addData("Roller load detected", test.flowerLoaded(System.nanoTime()));
         else if (flowerShot) telemetry.addData("Flower pulses", "%d/4", test.pulses());
         else if (stage == Stage.CROSS) telemetry.addData("Loader command", test.loaderDown() ? "Down" : "Drive");
         else if (test.loaderDown() && !far) telemetry.addData("Flower feed", "Collecting, blocker closed");
@@ -601,7 +614,8 @@ public abstract class RedNectarAuto extends OpMode {
             drive.drivetrain.stop(true);
         }
         roller.stop();
-        indicator.show(ShooterLight.OFF);
+        if (rapid) inventory.off();
+        else indicator.show(ShooterLight.OFF);
         if (initialized) {
             gun.moveBlocker("close");
             gun.setFlywheelVelocity(0);

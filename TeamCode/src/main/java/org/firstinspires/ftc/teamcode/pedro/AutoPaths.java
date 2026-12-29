@@ -66,7 +66,8 @@ public enum AutoPaths {
             Paths.line(shot, square).constant(angle(90))
                     .with(Constants.foresightConfig.maxPathSpeed.at(.45)),
             Paths.line(square, point(44, 128)).constant(angle(90)),
-            Paths.line(left, point(rapid ? 12.10 : 14.5, 47)).constant(angle(180))
+            // Use the former deeper retry endpoint on the single left pass.
+            Paths.line(left, point(rapid ? 11.50 : 14.5, 47)).constant(angle(180))
         };
     }
 

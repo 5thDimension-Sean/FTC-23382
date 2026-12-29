@@ -213,7 +213,6 @@ public final class GardenTestSequence {
 
     private int emptySamples;
     private long emptySince = -1, lastFlower = -1;
-    private boolean leftEmpty;
 
     // Keep breakaway power, easing down before the rollers contact the garden.
     public static double gardenSpeed(double remaining) {
@@ -246,8 +245,7 @@ public final class GardenTestSequence {
         return target + 30;
     }
 
-    // Only a sustained unloaded reading can cancel the parked volley.
-    // The left flower now has one continuous collection window.
+    // Diagnostic only. Low current cannot establish how many balls were picked up.
     public boolean likelyEmpty(long now) {
         boolean shortDwell = rapid && !left;
         return emptySamples >= (shortDwell ? 4 : 8) && now - lastFlower <= 150_000_000L
@@ -693,11 +691,11 @@ public final class GardenTestSequence {
                 if (!pathDone) break;
                 if (!atGoal) stop("missed flower staging point");
                 else if (stage == Stage.LEFT_SHOT_RETURN && rapid) {
-                    if (leftEmpty || now - started + aimDwellNs() >= PARKED_FEED_LIMIT_NS)
+                    if (now - started + aimDwellNs() >= PARKED_FEED_LIMIT_NS)
                         stop("complete: red loading zone");
                     else enter(Stage.FLOWER_SHOT, now);
                 } else if (stage == Stage.LEFT_SHOT_RETURN)
-                    enter(leftEmpty || now - started + aimDwellNs() >= LEFT_FEED_LIMIT_NS ? Stage.PARK : Stage.FLOWER_SHOT, now);
+                    enter(now - started + aimDwellNs() >= LEFT_FEED_LIMIT_NS ? Stage.PARK : Stage.FLOWER_SHOT, now);
                 else enter(Stage.FLOWER_IN, now);
                 break;
             case FLOWER_IN:
@@ -716,10 +714,7 @@ public final class GardenTestSequence {
                 if (!atGoal) stop("lost flower alignment");
                 else if (left) {
                     // Keep both former intake dwells together, without reversing into a second push.
-                    if (elapsed >= (rapid ? .78 : .85)) {
-                        leftEmpty = rapid && likelyEmpty(now);
-                        enter(Stage.EXIT_FLOWER, now);
-                    }
+                    if (elapsed >= (rapid ? .78 : .85)) enter(Stage.EXIT_FLOWER, now);
                 } else if (elapsed >= (rapid ? .38 : .85)) {
                     enter(rapid ? Stage.FLOWER_FINISH : Stage.FLOWER_BACK, now);
                 }
