@@ -351,10 +351,10 @@ public final class GardenTestSequence {
             case CROSS: return rapid || deployed ? minimumTps : 0;
             case SQUARE_UP: return rapid ? minimumTps : 0;
             case FLOWER_IN:
-            case FLOWER_BACK: return rapid && !left ? minimumTps + 40 : minimumTps - 100;
-            case FLOWER_COLLECT: return rapid && !left ? minimumTps + 40 : minimumTps - 100;
+            case FLOWER_BACK:
+            case FLOWER_COLLECT: return rapid && !left ? minimumTps : minimumTps - 100;
             case FLOWER_RETURN:
-            case FLOWER_FINISH: return minimumTps + 40;
+            case FLOWER_FINISH: return rapid && !left ? minimumTps : minimumTps + 40;
             default: return 0;
         }
     }
@@ -427,11 +427,10 @@ public final class GardenTestSequence {
                 : stage == Stage.FAR_SHOT ? gardenShotTps(range, x, y) : flowerShotTps(range, x, y);
         if (!rapid || (stage != Stage.FAR_SHOT && stage != Stage.FLOWER_SHOT) || base <= 0) return base;
         double transferBoost = ShotTable.rapidFeedBoost(range, true, x, y);
-        // The garden volley still flew long after the earlier reduction. Keep
-        // the measured tag correction and lower only its wheel target further.
-        if (stage == Stage.FAR_SHOT) return base + transferBoost - 50;
-        // The first flower is the top flower, before the left flower trip.
-        return base + transferBoost - (left ? 0 : 20);
+        // Separate rapid trims for the three distances. The 18:29 run sent
+        // both parked shots past the red opening and the top volley ran high.
+        double reduction = stage == Stage.FAR_SHOT ? 70 : left ? 30 : 35;
+        return base + transferBoost - reduction;
     }
 
     // The final safety volley is time-limited even if recovery interrupts it.
@@ -533,13 +532,10 @@ public final class GardenTestSequence {
         else if (readySince < 0) readySince = now;
         boolean permitted = valid && (feedNs > 0 || now - readySince >= aimDwellNs());
         rapidTarget = readiness.burstTarget(target, measured);
-        // Garden speed reports move in 20 TPS steps. The nearest reading
-        // (1420 for a 1414 target) must not repeatedly close the blocker.
-        boolean limitRecovery = stage == Stage.FAR_SHOT;
-        if (limitRecovery) {
-            if (measured > rapidTarget + 10) overspeedLock = true;
-            else if (measured <= rapidTarget) overspeedLock = false;
-        }
+        // Requalify on the nearest 20 TPS encoder reading after a speed spike.
+        // The top flower rebounded to 1460 after a dip to 1280 on a 1436 request.
+        if (measured > rapidTarget + (stage == Stage.FAR_SHOT ? 10 : 15)) overspeedLock = true;
+        else if (measured <= rapidTarget + 10) overspeedLock = false;
         // The longer parked shot fell short when the next ball followed
         // through a deep load dip. Requalify speed before feeding again.
         boolean wheelDip = open && rapidTarget - measured >= (finalVolley ? 50 : 70);
@@ -547,13 +543,13 @@ public final class GardenTestSequence {
         open = readiness.rapidDriverFeed(true, permitted, rapidTarget, measured, now, false);
         if (open && firstFeedAt < 0) firstFeedAt = now;
         rapidCommand = readiness.driverCommand(rapidTarget, measured, now);
-        if (limitRecovery) rapidCommand = taperedCommand(rapidTarget, measured, rapidCommand);
         // Both flower shots took over a second to recover. Taper this
         // closed-blocker boost before reaching the feed window.
         if (stage == Stage.FLOWER_SHOT && !open && rapidTarget > 0 && measured > 0) {
             double extra = Math.min(45, Math.max(0, rapidTarget - measured - 20));
             if (extra > 0) rapidCommand = Math.max(rapidCommand, rapidTarget + extra);
         }
+        rapidCommand = taperedCommand(rapidTarget, measured, rapidCommand);
         status = !valid ? "waiting for pose and aim" : overspeedLock ? "speed settling"
                 : wheelDip ? "wheel dip recovery" : !permitted ? "settling aim"
                 : readiness.transferSettling(now) ? "slowing transfer" : open ? "rapid feed" : "wheel recovery";

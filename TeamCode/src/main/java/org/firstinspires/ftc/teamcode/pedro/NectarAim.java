@@ -32,8 +32,8 @@ public final class NectarAim {
 
     // Carry only a starting servo correction between nearby shots. All
     // image evidence is discarded and must be collected again at rest.
-    public void seedTop(double correction) {
-        reset();
+    public void seedTop(double correction, double topOffsetDeg) {
+        reset(topOffsetDeg);
         if (Double.isFinite(correction)) trim = Math.max(-8, Math.min(8, correction));
     }
 

@@ -78,15 +78,30 @@ public class CheckNectarRapid {
                 double x = before == FAR_SHOT || s.leftFlower() ? 37 : 44;
                 double y = x == 37 ? 120.25 : 128;
                 target = s.tableShotTps(34, x, y);
-                double trim = before == FAR_SHOT ? -50 : -20;
+                double trim = before == FAR_SHOT ? -70 : -35;
                 double boost = target - GardenTestSequence.farTps(34, x, y) - 20 - trim;
                 check(boost > 0 && boost < 20, "partial boost at Nectar shot");
                 check(s.tableShotTps(34, 12, 132) == GardenTestSequence.farTps(34, 12, 132) + 40 + trim,
                         "corner boost once");
                 check(s.tableShotTps(41, 12, 132) == 0, "invalid range must stay disabled");
             }
+            // Replay the three 18:29 shooting poses with quantized Hub speeds.
+            boolean table = before == FAR_SHOT || before == FLOWER_SHOT;
+            if (table) {
+                if (before == FAR_SHOT) target = s.tableShotTps(34.67, 37.12, 120.16);
+                else if (s.leftFlower()) target = s.tableShotTps(56.73, 10.56, 121.74);
+                else target = s.tableShotTps(36.11, 44.04, 125.61);
+                int expected = before == FAR_SHOT ? 1396 : s.leftFlower() ? 1482 : 1421;
+                check(Math.round(target) == expected, "recorded pose " + before + " target=" + target);
+            }
             double measured = elapsed == 750 ? 1100 : target - 20;
+            if (table && elapsed != 750) {
+                measured = 20 * Math.round((target - (elapsed < 750 ? 20 : 0)) / 20);
+                if (elapsed == 1200) measured += 40;
+            }
             s.update(now, true, aligned, target, measured, arrived, atGoal);
+            if (table && elapsed == 1200) check(!s.open(), "recovery overspeed " + before);
+            if (table && elapsed == 1210) check(s.open(), "nearest speed did not reopen " + before);
             if (before == PRELOAD && !wasOpen && s.open()) preloadOpens++;
             if (lateExit) check(s.stage() == LEFT_APPROACH, "skipped left flower at 20.53 s");
             if (s.open()) {
@@ -258,8 +273,8 @@ public class CheckNectarRapid {
         check(!a.canSampleRapid(true, true, 8, 620*MS), "turret moved");
         a.prepositioned(12, 630*MS);
         check(a.canSampleRapid(true, true, 12, 1200*MS) && !a.settled(1200*MS), "preaim bypassed vision");
-        a.seedTop(-6);
-        check(a.trim() == -6 && !a.settled(1210*MS), "top needs new images");
+        a.seedTop(-6, -1);
+        check(a.trim() == -7 && !a.settled(1210*MS), "top offset and fresh images");
     }
 
     private static void checkBatteryCompensation() {

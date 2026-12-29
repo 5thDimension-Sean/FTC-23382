@@ -28,10 +28,6 @@ public abstract class RedNectarAuto extends OpMode {
 
     private static final Pose HOME = new Pose(31.5, 6.5, Math.PI);
     private static final double PRELOAD_LEFT_DEG = 6.0;
-    // From behind the turret, -1.75 degrees is about one inch right at 32.7 inches.
-    private static final double GARDEN_AIM_DEG = -1.75;
-    // Trial correction for the final flower shot from the parking position.
-    private static final double PARK_AIM_DEG = -2.0;
     private final ShooterIndicator indicator = new ShooterIndicator();
     private final NectarInventory inventory = new NectarInventory();
     private final turret gun = new turret();
@@ -190,7 +186,17 @@ public abstract class RedNectarAuto extends OpMode {
         return stage == Stage.FLOWER_SHOT ? leftShot : leftIntake;
     }
 
-    // Both table shots use the same opening, with different chassis headings.
+    // Use the same trim during pre-aim, tag acquisition and localization recovery.
+    // Negative is right from behind the turret. Preserve the paired route's offsets.
+    private double tableOffset(Stage stage) {
+        if (stage == Stage.CROSS || stage == Stage.FAR_SHOT) return rapid ? -3.25 : -1.75;
+        if (stage == Stage.LEFT_SHOT_RETURN || (stage == Stage.FLOWER_SHOT && test.leftFlower()))
+            return rapid ? -3.5 : -2.0;
+        if (rapid && !test.leftFlower() && (stage == Stage.FLOWER_COLLECT
+                || stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT)) return -1.0;
+        return 0;
+    }
+
     // Track it from the actual pivot, without motion lead or a fallback to the opposite row.
     private boolean aimFar(Pose pose, long now) {
         Pose pivot = Constants.turretPivot(pose);
@@ -309,9 +315,7 @@ public abstract class RedNectarAuto extends OpMode {
         if (ready != wasReady) {
             RobotLog.ii("Red2Test", "stage=%s pinpoint=%s ready=%b pose=%s", before, device, ready, pose);
             wasReady = ready;
-            if (!ready) tableAim.reset(before == Stage.FAR_SHOT ? GARDEN_AIM_DEG
-                    : (before == Stage.LEFT_SHOT_RETURN || (before == Stage.FLOWER_SHOT && test.leftFlower()))
-                    ? PARK_AIM_DEG : 0);
+            if (!ready) tableAim.reset(tableOffset(before));
         }
         long nowNs = System.nanoTime();
         boolean flowerLeg = before == Stage.FLOWER_IN || before == Stage.FLOWER_BACK
@@ -484,10 +488,11 @@ public abstract class RedNectarAuto extends OpMode {
                 if (test.leftFlower()) leftIntake = flowerAlign.pickup(leftIntake, pose);
                 else flower = flowerAlign.pickup(flower, pose);
             }
-            if (rapid && stage == Stage.FAR_CLEAR) topCorrection = tableAim.trim() - GARDEN_AIM_DEG;
+            if (rapid && stage == Stage.FAR_CLEAR) topCorrection = tableAim.trim() - tableOffset(Stage.FAR_SHOT);
             if (rapid && stage == Stage.SQUARE_UP) {
+                tableAim.seedTop(topCorrection, tableOffset(Stage.FLOWER_SHOT));
                 gun.aimAtPointFromPivot(Constants.turretPivot(flower.endPose()),
-                        Constants.hiveCellTarget(false, false), topCorrection, 0, telemetry);
+                        Constants.hiveCellTarget(false, false), tableAim.trim(), 0, telemetry);
             }
             // Use the measured contact point instead of assuming the drive reached Y=128.
             if (stage == Stage.EXIT_FLOWER) {
@@ -519,9 +524,9 @@ public abstract class RedNectarAuto extends OpMode {
             }
             if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_FINISH || stage == Stage.LEFT_SHOT_RETURN
                     || (rapid && stage == Stage.FLOWER_COLLECT && !test.leftFlower())) {
-                if (rapid && !test.leftFlower() && stage != Stage.FAR_SHOT) tableAim.seedTop(topCorrection);
-                else tableAim.reset(stage == Stage.FAR_SHOT ? GARDEN_AIM_DEG
-                        : stage == Stage.LEFT_SHOT_RETURN ? PARK_AIM_DEG : 0);
+                if (rapid && !test.leftFlower() && stage != Stage.FAR_SHOT)
+                    tableAim.seedTop(topCorrection, tableOffset(stage));
+                else tableAim.reset(tableOffset(stage));
             }
             if (stage == Stage.COLLECT || stage == Stage.FAR_SHOT || stage == Stage.FLOWER_COLLECT
                     || stage == Stage.FLOWER_FINISH || stage == Stage.FLOWER_SHOT) {
@@ -540,7 +545,7 @@ public abstract class RedNectarAuto extends OpMode {
                     if (rapid && (stage == Stage.CROSS || stage == Stage.LEFT_SHOT_RETURN)) {
                         gun.aimAtPointFromPivot(Constants.turretPivot(next.endPose()),
                                 Constants.hiveCellTarget(false, false),
-                                stage == Stage.CROSS ? GARDEN_AIM_DEG : PARK_AIM_DEG, 0, telemetry);
+                                tableOffset(stage), 0, telemetry);
                         preaimAngle = gun.commandedAngleDegrees();
                         preaimTime = System.nanoTime();
                     }
