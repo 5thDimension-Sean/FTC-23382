@@ -105,9 +105,72 @@ public final class CheckPollen {
         check(bounce.estimate() == 1 && bounce.intakePasses() == 1, "short clear is one pass");
     }
 
+    private static void checkFirstTwo() {
+        PollenCounter p = new PollenCounter();
+        p.sample(CLEAR, CLEAR, 0, 1, false);
+        p.sample(CLEAR, CLEAR, 100, 1, false);
+        p.sample(CLEAR, BLOCKED, 120, 1, false);
+        p.sample(CLEAR, BLOCKED, 200, 1, false);
+        check(p.estimate() == 0, "held on D2 is not a completed first pass");
+        p.sample(CLEAR, CLEAR, 210, 1, false);
+        check(p.estimate() == 1, "first solid pass counts on release without D0");
+        p.sample(CLEAR, BLOCKED, 230, 1, false);
+        p.sample(BLOCKED, BLOCKED, 270, 1, false);
+        p.sample(BLOCKED, BLOCKED, 310, 1, false);
+        p.sample(CLEAR, CLEAR, 320, 1, false);
+        p.sample(CLEAR, CLEAR, 400, 1, false);
+        check(p.estimate() == 1 && p.intakePasses() == 1, "D2 bounce and late D0 are one ball");
+        p.sample(CLEAR, BLOCKED, 440, 1, false);
+        p.sample(CLEAR, BLOCKED, 520, 1, false);
+        p.sample(CLEAR, CLEAR, 560, 1, false);
+        check(p.estimate() == 2, "second solid pass counts on release without D0");
+        p.sample(CLEAR, BLOCKED, 760, 1, false);
+        p.sample(CLEAR, BLOCKED, 850, 1, false);
+        p.sample(CLEAR, CLEAR, 880, 1, false);
+        p.sample(CLEAR, CLEAR, 940, 1, false);
+        check(p.estimate() == 2, "sample gap cannot re-count a consumed pass");
+
+        // D2 was already covered at startup. D0 got ball one, D2 alone got ball two.
+        PollenCounter split = new PollenCounter();
+        split.sample(CLEAR, BLOCKED, 0, 0, false);
+        split.sample(CLEAR, BLOCKED, 100, 1, false);
+        split.sample(BLOCKED, CLEAR, 180, 1, false);
+        split.sample(BLOCKED, CLEAR, 220, 1, false);
+        split.sample(CLEAR, CLEAR, 260, 1, false);
+        split.sample(CLEAR, CLEAR, 380, 1, false);
+        check(split.estimate() == 1 && split.intakePasses() == 0, "D0 only first");
+        split.sample(CLEAR, BLOCKED, 440, 1, false);
+        split.sample(CLEAR, BLOCKED, 550, 1, false);
+        split.sample(CLEAR, CLEAR, 580, 1, false);
+        check(split.estimate() == 2 && split.rampCount() == 1 && split.intakePasses() == 1,
+                "two independent pickups, one per sensor");
+        split.sample(BLOCKED, CLEAR, 620, 1, false);
+        split.sample(BLOCKED, CLEAR, 650, 1, false);
+        check(split.estimate() == 2, "delayed confirmation of second stays orange");
+        split.sample(UNKNOWN, UNKNOWN, 700, -1, false);
+        check(split.estimate() == 0, "clear paired evidence on feed or outtake");
+
+        // Replay the 53 ms gap from the driving log with and without D0 support.
+        for (boolean crossing : new boolean[]{true, false}) {
+            PollenCounter quick = new PollenCounter();
+            quick.sample(CLEAR, CLEAR, 8600, 1, false);
+            quick.sample(CLEAR, CLEAR, 8700, 1, false);
+            quick.sample(CLEAR, BLOCKED, 8750, 1, false);
+            quick.sample(CLEAR, BLOCKED, 8877, 1, false);
+            quick.sample(CLEAR, CLEAR, 8884, 1, false);
+            quick.sample(crossing ? BLOCKED : CLEAR, BLOCKED, 8937, 1, false);
+            quick.sample(crossing ? BLOCKED : CLEAR, BLOCKED, 8951, 1, false);
+            quick.sample(CLEAR, BLOCKED, 9051, 1, false);
+            quick.sample(CLEAR, CLEAR, 9114, 1, false);
+            quick.sample(CLEAR, CLEAR, 9160, 1, false);
+            check(quick.estimate() == (crossing ? 2 : 1), "single clear gap needs D0 evidence");
+        }
+    }
+
     public static void main(String[] args) {
         checkTeleOp();
         checkIntakeBeam();
+        checkFirstTwo();
         check(PollenCounter.candidate(4, 4, 24, 20), "round yellow");
         check(!PollenCounter.candidate(2, 4, 24, 20), "other ID");
         check(!PollenCounter.candidate(4, 4, 40, 10), "stripe");

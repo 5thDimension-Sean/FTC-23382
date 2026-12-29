@@ -6,6 +6,8 @@ public final class PollenCounter {
     private static final long CLEAR_MS = 80, FAST_CLEAR_MS = 45;
     private static final long MATCH_MS = 1500, OCCUPIED_MS = 500;
     private static final long D2_PASS_MS = 25, D2_FULL_MS = 45, BOTH_HELD_MS = 200;
+    // Clean D2 passes in the driving logs spanned at least 87 ms of blocked samples.
+    private static final long D2_STRONG_PASS_MS = 70;
     private long occupiedSince = -1, lastSample = -1;
     private long clearSince = -1, firstOccupied = -1, lastSeen = -1;
     private boolean armed;
@@ -16,7 +18,10 @@ public final class PollenCounter {
 
     private int intakePasses;
     private long intakeClearSince = -1, intakeBlockedSince = -1;
-    private boolean intakeArmed, passPending, threeAtEntry, full;
+    private enum Pass { NONE, PENDING, COUNTED }
+    private Pass pass = Pass.NONE;
+    private boolean intakeArmed, threeAtEntry, full;
+    private boolean separateFromFirst, secondConfirmed;
 
     public static boolean candidate(int id, int yellowId, int width, int height) {
         int small = Math.min(width, height);
@@ -43,7 +48,7 @@ public final class PollenCounter {
         if (direction < 0) {
             // Outtake and actual shot feed take priority, even if both beams are covered.
             resetIntakePulse();
-            full = armed = intakeArmed = fromLoad = false;
+            full = armed = intakeArmed = fromLoad = secondConfirmed = false;
             rampCount = intakePasses = arrivals = withSightings = firstWindows = stackWindows = 0;
             occupiedSince = lastSample = clearSince = firstOccupied = lastSeen = ignoreBeamUntil = -1;
             return;
@@ -61,9 +66,18 @@ public final class PollenCounter {
 
     private void resetIntakePulse() {
         // After a delayed or failed read, require a fresh timed obstruction.
-        // Keep the prior clear so a fourth ball still sitting on D2 can qualify.
+        // A consumed pass needs a fresh clear before another ball can count.
+        if (pass == Pass.COUNTED) intakeArmed = false;
         intakeClearSince = intakeBlockedSince = -1;
-        passPending = threeAtEntry = false;
+        pass = Pass.NONE;
+        separateFromFirst = threeAtEntry = false;
+    }
+
+    private void completePass() {
+        if (pass != Pass.PENDING) return;
+        if (intakePasses < 3) intakePasses++;
+        if (separateFromFirst) secondConfirmed = true;
+        pass = Pass.COUNTED;
     }
 
     private void observeIntake(Reading intake, Reading ramp, long ms, int direction) {
@@ -74,24 +88,39 @@ public final class PollenCounter {
             return;
         }
         if (intake == Reading.CLEAR) {
+            // A well-sampled pass can show violet or orange on the first clear.
+            // Keep it consumed until a real gap so a bouncing ball counts once.
+            if (direction == 0 && pass == Pass.PENDING) pass = Pass.NONE;
+            if (intakePasses < 2 && intakeBlockedSince >= 0
+                    && lastSample - intakeBlockedSince >= D2_STRONG_PASS_MS) completePass();
             intakeBlockedSince = -1;
-            if (direction == 0) passPending = false;
             if (intakeClearSince < 0) intakeClearSince = ms;
             if (ms - intakeClearSince >= FAST_CLEAR_MS) {
-                if (passPending && intakePasses < 3) intakePasses++;
-                passPending = false;
+                completePass();
+                pass = Pass.NONE;
                 intakeArmed = true;
             }
             return;
         }
+        // A busy loop may sample the clear gap just once. A fresh D0 crossing
+        // as D2 re-blocks corroborates two closely spaced pickups.
+        if (pass == Pass.COUNTED && estimate() < 3 && intakeClearSince >= 0
+                && ms - intakeClearSince >= FAST_CLEAR_MS && clearSince >= 0
+                && ramp == Reading.BLOCKED) pass = Pass.NONE;
         intakeClearSince = -1;
         if (!intakeArmed) return; // Ignore a stuck-high input or a ball exiting after reset.
         if (intakeBlockedSince < 0) {
             intakeBlockedSince = ms;
-            if (!passPending) threeAtEntry = estimate() == 3;
+            if (pass == Pass.NONE) {
+                threeAtEntry = estimate() == 3;
+                // D0 may have counted the first ball before D2 was armed.
+                // Only pair it with a later pass after the ramp cleared.
+                separateFromFirst = rampCount == 1 && !fromLoad && intakePasses == 0
+                        && ramp == Reading.CLEAR && clearSince >= 0 && ms - clearSince >= CLEAR_MS;
+            }
         }
         long held = ms - intakeBlockedSince;
-        if (held >= D2_PASS_MS) passPending = true;
+        if (held >= D2_PASS_MS && pass == Pass.NONE) pass = Pass.PENDING;
         // Fast path for a new obstruction after blue. If rapid intake hid
         // earlier passes, require sustained occupancy at both physical positions.
         boolean bothHeld = ramp == Reading.BLOCKED && occupiedSince >= 0
@@ -169,13 +198,14 @@ public final class PollenCounter {
         }
     }
 
-    public boolean fromLoad() { return !full && fromLoad && rampCount > intakePasses; }
+    public boolean fromLoad() { return !full && fromLoad && rampCount > beamCount(); }
     public boolean sustainedOccupancy() {
         return occupiedSince >= 0 && lastSample - occupiedSince >= OCCUPIED_MS;
     }
 
     // A single ball can trigger both beams. Never add the two counts together.
-    public int estimate() { return full ? 4 : Math.max(rampCount, intakePasses); }
+    private int beamCount() { return secondConfirmed ? Math.max(2, intakePasses) : intakePasses; }
+    public int estimate() { return full ? 4 : Math.max(rampCount, beamCount()); }
     public int intakePasses() { return intakePasses; }
     public int rampCount() { return rampCount; }
     public boolean armed() { return armed; }
