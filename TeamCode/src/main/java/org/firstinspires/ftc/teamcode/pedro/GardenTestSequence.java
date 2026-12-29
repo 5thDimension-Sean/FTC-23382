@@ -711,17 +711,10 @@ public final class GardenTestSequence {
             case FLOWER_RETURN:
                 if (!pathDone) break;
                 if (rapid && !left && !atGoal) {
-                    // The top flower gets its shot attempt even when an intake
-                    // leg ends outside the contact window. Keep the retry legs,
-                    // then continue to FLOWER_FINISH instead of exiting early.
-                    if (stage == Stage.FLOWER_IN) {
-                        firstPassEmpty = true;
-                        enter(Stage.FLOWER_BACK, now);
-                    } else if (stage == Stage.FLOWER_BACK) {
-                        enter(Stage.FLOWER_RETURN, now);
-                    } else {
-                        enter(Stage.FLOWER_FINISH, now);
-                    }
+                    // Do not repeat the top-flower intake check after the first
+                    // pass; continue to the shot even when that pass ends short.
+                    firstPassEmpty = true;
+                    enter(Stage.FLOWER_FINISH, now);
                 } else if (rapid && !atGoal && shortPushComplete(now)) {
                     if (stage == Stage.FLOWER_IN) {
                         firstPassEmpty = true;
@@ -738,13 +731,14 @@ public final class GardenTestSequence {
             case FLOWER_FINISH:
                 if (!atGoal) stop("lost flower alignment");
                 else if (stage == Stage.FLOWER_COLLECT && elapsed >= (rapid ? .38 : .85)) {
-                    // Always reseat the loader once on both rapid pickups.
                     if (!rapid && left) {
                         enter(Stage.EXIT_FLOWER, now);
                         break;
                     }
                     firstPassEmpty = likelyEmpty(now);
-                    enter(Stage.FLOWER_BACK, now);
+                    // The top flower gets one intake pass. Remove the second
+                    // back-and-retry check that was leaving the robot in contact.
+                    enter(rapid && !left ? Stage.FLOWER_FINISH : Stage.FLOWER_BACK, now);
                 } else if (stage == Stage.FLOWER_FINISH && elapsed >= (rapid ? .40 : .90)) {
                     boolean empty = firstPassEmpty && likelyEmpty(now);
                     if (left) {
