@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.intake;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.RampSensor;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.RampSensor.Beams;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.ShooterIndicator;
 
 import java.util.concurrent.ExecutionException;
@@ -36,7 +37,7 @@ public class FloorBallTest extends LinearOpMode {
         // Same raw input as Ramp Sensor Finder. No robot configuration edit required.
         RampSensor ramp = new RampSensor(hardwareMap);
         if (!ramp.available()) {
-            telemetry.addLine("Missing Expansion Hub 2 - cannot read ramp D0");
+            telemetry.addLine("Missing Expansion Hub 2 - cannot read D0 / D2");
             telemetry.update();
             waitForStart();
             return;
@@ -50,7 +51,7 @@ public class FloorBallTest extends LinearOpMode {
                 "blocker_command", "attempt", "target_tps", "left_tps", "right_tps",
                 "left_A", "right_A", "current_age_ms", "driver_held",
                 "compression", "window_A", "window_tps", "camera_enabled", "count_from_load", "early_D0", "sample_spacing_ms",
-                "battery_V", "minimum_V", "voltage_stable", "three_ball_A", "three_ball_tps");
+                "battery_V", "minimum_V", "voltage_stable", "early_D2", "hub2_D2", "ramp_count", "D2_passes");
         long nextBatteryMs = 0;
         IntakeCompression compression = new IntakeCompression();
         HuskyLens camera = useCamera() ? hardwareMap.tryGet(HuskyLens.class, "husky") : null;
@@ -89,7 +90,7 @@ public class FloorBallTest extends LinearOpMode {
                     nextBatteryMs = measured + 100;
                 }
                 int direction = 0;
-                double early = Double.NaN;
+                Beams early = Beams.UNKNOWN;
                 long earlyMs = -1;
                 if (!isStarted()) {
                     if (useCamera()) telemetry.addLine("D-pad up/down yellow ID");
@@ -125,14 +126,13 @@ public class FloorBallTest extends LinearOpMode {
                     blockerOpen = reverse || gamepad2.left_trigger_pressed
                             || (toggledOpen && !gamepad2.left_bumper);
                     blocker.setPosition(blockerOpen ? OPEN : CLOSED);
-                    direction = reverse ? -1 : forward ? 1 : 0;
+                    direction = PollenCounter.teleOpDirection(forward, reverse, blockerOpen, false);
                     // Sample on each side of motor I/O so a short pulse can be
                     // observed even if it clears before the next control loop.
-                    if (!useCamera() && forward) {
-                        PollenCounter.Reading first = ramp.read();
+                    if (!useCamera() && direction > 0) {
+                        early = ramp.read();
                         earlyMs = SystemClock.elapsedRealtime();
-                        early = RampSensor.raw(first);
-                        RampSensor.observe(counter, first, earlyMs, direction, rollers,
+                        RampSensor.observe(counter, early, earlyMs, direction, rollers,
                                 !blockerOpen && battery.stable(earlyMs), true);
                     }
                     rollers.runCompetitionFeed(forward, reverse, false);
@@ -165,20 +165,20 @@ public class FloorBallTest extends LinearOpMode {
                 if (useCamera()) telemetry.addData("Floor pollen (ID " + yellowId + ")", camera == null ? "Check husky"
                         : frameTime < 0 ? cameraStatus
                         : SystemClock.elapsedRealtime() - frameTime > 350 ? "Stale" : Integer.toString(visible));
-                PollenCounter.Reading state = ramp.read();
+                Beams state = ramp.read();
                 long sampleMs = SystemClock.elapsedRealtime();
                 telemetry.addData("Battery", "%.2f V  min %.2f V  %s", battery.volts(), battery.minimum(),
                         battery.stable(sampleMs) ? "Stable" : "Beam only");
-                telemetry.addData("Hub 2 D0", state);
-                double raw = RampSensor.raw(state);
+                telemetry.addData("Ramp D0 / Intake D2", "%s / %s", state.ramp, state.intake);
+                double raw = RampSensor.raw(state.ramp);
                 if (running) {
                     RampSensor.observe(counter, state, sampleMs, direction, rollers,
                             forward && !blockerOpen && battery.stable(sampleMs), !useCamera());
-                    if (!useCamera()) counter.observeCompression(compression, state);
-                    indicator.show(direction >= 0 && state == PollenCounter.Reading.UNKNOWN
+                    if (!useCamera()) counter.observeCompression(compression, state.ramp);
+                    indicator.show(direction >= 0 && state == Beams.UNKNOWN
                             ? ShooterLight.OFF : ShooterLight.inventory(counter.estimate()));
                     telemetry.addData("Estimated held", "%d / 4  %s%s", counter.estimate(), indicator.status(),
-                            counter.fromLoad() ? " (compression)" : "");
+                            counter.estimate() == 4 ? " (D2 confirmed)" : counter.fromLoad() ? " (compression)" : "");
                 }
                 if (!running && frameTime >= 0 && SystemClock.elapsedRealtime() - frameTime <= 350) {
                     telemetry.addData("Camera IDs in view", ids.isEmpty() ? "None" : ids.toString());
@@ -198,9 +198,10 @@ public class FloorBallTest extends LinearOpMode {
                         forward ? rollers.leftCurrentAmps() : Double.NaN,
                         forward ? rollers.rightCurrentAmps() : Double.NaN, rollers.currentSampleAgeMs(), held,
                         compression.detected() ? 1 : 0, compression.amps(), compression.speed(), useCamera() ? 1 : 0,
-                        counter.fromLoad() ? 1 : 0, early, earlyMs < 0 ? -1 : sampleMs - earlyMs,
+                        counter.fromLoad() ? 1 : 0, RampSensor.raw(early.ramp), earlyMs < 0 ? -1 : sampleMs - earlyMs,
                         battery.volts(), battery.minimum(), battery.stable(sampleMs) ? 1 : 0,
-                        counter.referenceAmps(), counter.referenceSpeed());
+                        RampSensor.raw(early.intake), RampSensor.raw(state.intake),
+                        counter.rampCount(), counter.intakePasses());
                 telemetry.addData("Pollen log", log.status());
                 telemetry.update();
                 sleep(!useCamera() && forward ? 2 : 10);

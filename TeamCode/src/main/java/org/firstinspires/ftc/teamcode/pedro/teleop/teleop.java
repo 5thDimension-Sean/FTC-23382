@@ -23,6 +23,7 @@ import org.firstinspires.ftc.teamcode.pedro.PollenSequence;
 import org.firstinspires.ftc.teamcode.pedro.PollenCounter;
 import org.firstinspires.ftc.teamcode.pedro.IntakeCompression;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.RampSensor;
+import org.firstinspires.ftc.teamcode.pedro.subsystem.RampSensor.Beams;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -68,7 +69,7 @@ public class teleop extends OpMode {
             "g1_ly", "g1_lx", "g1_rx", "drive_scale", "turn_scale",
             "intake_direction", "early_D0", "hub2_D0", "sample_spacing_ms", "estimated_held",
             "count_from_load", "events", "voltage_stable", "window_A", "window_tps",
-            "three_ball_A", "three_ball_tps", "shooting");
+            "early_D2", "hub2_D2", "shooting", "ramp_count", "D2_passes");
     private double candidateDx, candidateDy;
     private long lowSpeedSince;
     private double flywheelAmps;
@@ -204,7 +205,7 @@ public class teleop extends OpMode {
             if (gamepad2.aWasPressed()) reducedFeed = !reducedFeed;
             telemetry.addData("Pickup / paired feed (G2 A during INIT)", "%d TPS", intake.competitionFeedTps(reducedFeed));
             telemetry.addData("Pollen count", !ramp.available() ? "Missing Expansion Hub 2"
-                    : reducedFeed ? "Beam only at 1300 TPS" : "Hub 2 D0 + compression");
+                    : reducedFeed ? "Hub 2 D0 + D2 at 1300 TPS" : "Hub 2 D0 + D2 + compression");
         }
         telemetry.addData("Pose source", fieldPoseKnown ? "Auto field pose" : "Standalone");
         follower.localizer.update();
@@ -301,10 +302,10 @@ public class teleop extends OpMode {
         }
         boolean manualBlockerOpen = gamepad2.left_trigger_pressed;
         boolean blockerRequested = manualBlockerOpen || (blockerToggledOpen && !gamepad2.left_bumper);
-        // Sample on both sides of the control loop to catch brief D0 crossings.
+        // Sample both beams on each side of the loop to catch brief crossings.
         boolean pickup = hiveTrial() && ramp.available() && intakeRunning && !outtakeRunning
                 && !shootingEnabled && !blockerRequested;
-        PollenCounter.Reading early = PollenCounter.Reading.UNKNOWN;
+        Beams early = Beams.UNKNOWN;
         long earlyMs = -1;
         if (pickup) {
             early = ramp.read();
@@ -864,15 +865,17 @@ public class teleop extends OpMode {
                     intake.targetTicksPerSecond(), intake.leftTicksPerSecond(), intake.rightTicksPerSecond(),
                     intake.leftCurrentAmps() + intake.rightCurrentAmps(), intake.currentSampleAgeMs(),
                     pickupBattery.stable(motorMs), pollen.estimate() == 3);
-            PollenCounter.Reading beam = direction < 0 ? PollenCounter.Reading.UNKNOWN : ramp.read();
+            Beams beams = direction < 0 ? Beams.UNKNOWN : ramp.read();
             long sampleMs = SystemClock.elapsedRealtime();
             boolean stable = pickupBattery.stable(sampleMs);
-            RampSensor.observe(pollen, beam, sampleMs, direction, intake, pickup && stable, true);
-            pollen.observeCompression(compression, beam);
-            boolean missing = direction >= 0 && beam == PollenCounter.Reading.UNKNOWN;
+            RampSensor.observe(pollen, beams, sampleMs, direction, intake, pickup && stable, true);
+            pollen.observeCompression(compression, beams.ramp);
+            boolean missing = direction >= 0 && beams == Beams.UNKNOWN;
             indicator.show(missing ? ShooterLight.OFF : ShooterLight.inventory(pollen.estimate()));
             telemetry.addData("Pollen held", "%d / 4  %s%s", pollen.estimate(), indicator.status(),
-                    missing ? " (D0 unavailable)" : pollen.fromLoad() ? " (compression)" : "");
+                    missing ? " (hub unavailable)" : pollen.estimate() == 4 ? " (D2 confirmed)"
+                            : pollen.fromLoad() ? " (compression)" : "");
+            telemetry.addData("Ramp D0 / Intake D2", "%s / %s", beams.ramp, beams.intake);
             trackingLog.record(false, System.currentTimeMillis(), fieldPose.x(), fieldPose.y(),
                     Math.toDegrees(fieldPose.heading()), Math.toDegrees(velocity.omega), velocity.vx, velocity.vy,
                     turret.commandedAngleDegrees(), distance, flywheelTarget, flywheelVelocity,
@@ -885,10 +888,11 @@ public class teleop extends OpMode {
                     turretReady ? 1 : 0, candidateDx, candidateDy, intake.currentSampleAgeMs(),
                     settled ? 1 : 0, guard.refreshed() ? 1 : 0, tagGrace ? 1 : 0,
                     leftY, leftX, rightX, driveScale, turnScale,
-                    outtakeRunning ? -1 : intakeRunning ? 1 : 0, RampSensor.raw(early), RampSensor.raw(beam),
+                    outtakeRunning ? -1 : intakeRunning ? 1 : 0, RampSensor.raw(early.ramp), RampSensor.raw(beams.ramp),
                     earlyMs < 0 ? -1 : sampleMs - earlyMs, pollen.estimate(), pollen.fromLoad() ? 1 : 0,
                     pollen.arrivals(), stable ? 1 : 0, compression.amps(), compression.speed(),
-                    pollen.referenceAmps(), pollen.referenceSpeed(), shooting ? 1 : 0);
+                    RampSensor.raw(early.intake), RampSensor.raw(beams.intake), shooting ? 1 : 0,
+                    pollen.rampCount(), pollen.intakePasses());
             telemetry.addData("Tracking file", trackingLog.status());
         }
         if ((now >= nextTrackingLog || fresh) && (flywheelTarget > 0 || manualBlockerOpen || Math.abs(velocity.omega) > 0.2)) {
