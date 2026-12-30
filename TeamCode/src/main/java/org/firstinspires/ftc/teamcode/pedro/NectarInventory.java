@@ -8,7 +8,7 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.RampSensor;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.RampSensor.Beams;
 import org.firstinspires.ftc.teamcode.pedro.subsystem.ShooterIndicator;
 
-/** Optional feedback only. No access to the follower, shooter or sequence controls. */
+/** Shared RGB and pickup estimate. An unknown count never requests a retry. */
 final class NectarInventory {
     private final PollenCounter counter = new PollenCounter();
     private final ShooterIndicator rgb = new ShooterIndicator();
@@ -48,6 +48,10 @@ final class NectarInventory {
 
     void off() { show(ShooterLight.OFF); }
 
+    int estimate() {
+        return tracking && beams != Beams.UNKNOWN ? counter.estimate() : -1;
+    }
+
     void report(Telemetry telemetry) {
         boolean available = sensor != null && sensor.available();
         telemetry.addData("Pollen estimate", !available ? "Hub 2 unavailable"
@@ -82,7 +86,7 @@ final class NectarInventory {
         } else if (!open) {
             sample(collecting);
         }
-        int held = tracking && beams != Beams.UNKNOWN ? counter.estimate() : -1;
+        int held = estimate();
         show(ShooterLight.inventory(held));
         report(telemetry);
         if (stage != lastStage || held != lastShown) {

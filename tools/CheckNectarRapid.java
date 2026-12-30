@@ -131,7 +131,7 @@ public class CheckNectarRapid {
             started = ms;
             if (s.stage() == FLOWER_IN) flowers++;
             if (before == FLOWER_COLLECT && s.leftFlower())
-                check(s.stage() == EXIT_FLOWER && elapsed == 1250, "left pickup must exit after one dwell");
+                check(s.stage() == EXIT_FLOWER && elapsed == 1550, "left pickup must exit after one dwell");
             if (s.stage() == CLEAR_SHOT || s.stage() == FAR_CLEAR || s.stage() == FLOWER_CLEAR) {
                 if (s.stage() == CLEAR_SHOT) {
                     check(before == PRELOAD && !s.rapidTransfer() && preloadOpens == 4, "paired preload");
@@ -145,6 +145,35 @@ public class CheckNectarRapid {
         check(flowers == 2, "flower entries " + flowers);
         check(leftAggressiveChecked, "second flower aggression not checked");
         check(volleys == 4, "pickup readings canceled a volley " + volleys);
+    }
+
+    private static void checkFlowerCounts(int held) {
+        GardenTestSequence s = GardenTestSequence.rapidTwoTip(0, 1400);
+        int top = 0, left = 0, volleys = 0;
+        for (int ms = 0; ms < 29500 && s.stage() != STOPPED; ms += 10) {
+            Stage before = s.stage();
+            if (before == CROSS) s.crossingPosition(70, 7, 120.25);
+            if (before == LEFT_APPROACH) {
+                check(!s.canRollIntoLeft(-1.52, .30, .17), "roller approach before loader");
+                s.leftPosition(74);
+                check(s.canRollIntoLeft(-1.52, .30, .17), "19:07 approach should roll through");
+                check(!s.canRollIntoLeft(-1.52, .85, .17) && !s.canRollIntoLeft(-1.52, .3, 5)
+                        && !s.canRollIntoLeft(-3, .3, .17), "unaligned approach");
+            }
+            boolean retry = before == FLOWER_BACK || before == FLOWER_RETURN;
+            if (retry) check(s.intakeRunning() && s.loaderDown() && !s.open(), "retry outputs");
+            // Simulate both retry legs remaining busy against the flower.
+            s.update(ms * MS, true, true, 1420, 1400, !retry, !retry, held);
+            if (before == s.stage()) continue;
+            if (s.stage() == FLOWER_BACK) {
+                if (s.leftFlower()) left++;
+                else top++;
+            }
+            if (s.stage() == FLOWER_CLEAR && s.feedMs() > 0) volleys++;
+        }
+        int expected = held >= 0 && held < 3 ? 1 : 0;
+        check(top == expected && left == expected && volleys == 2 && s.reason().contains("complete"),
+                "flower retries or missed shots for count " + held);
     }
 
     private static void checkPickupTime(int arrival, int expected) {
@@ -204,7 +233,7 @@ public class CheckNectarRapid {
                 if (!aim) check(!s.open(), "lost aim with blocker open");
                 if (s.leftFlower() && s.stage() == FLOWER_CLEAR && closed < 0) {
                     closed = ms;
-                    check(firstOpen >= 0 && (interrupted ? closed - firstOpen == 2500 : ms == 29250),
+                    check(firstOpen >= 0 && (interrupted ? closed - firstOpen == 3400 : ms == 29250),
                             "final volley exceeded park budget");
                 }
                 check(s.stage() != PARK, "second drive after park");
@@ -352,7 +381,8 @@ public class CheckNectarRapid {
         check(GardenTestSequence.parkShotTps(56.55, 10.62, 121.5) > 1400, "park speed");
         check(GardenTestSequence.parkShotTps(56.55, 37, 120) == 0, "wrong position");
         check(GardenTestSequence.parkShotTps(34, 10.62, 121.5) == 0, "wrong range");
-        checkPickupTime(19950, 1250);
+        for (int count = -1; count <= 4; count++) checkFlowerCounts(count);
+        checkPickupTime(19950, 1550);
         checkPickupTime(21250, 1000);
         checkPickupTime(22000, 780);
         checkParkDip();

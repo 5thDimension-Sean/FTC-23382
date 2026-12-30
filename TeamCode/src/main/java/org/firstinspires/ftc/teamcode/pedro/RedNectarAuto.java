@@ -117,7 +117,7 @@ public abstract class RedNectarAuto extends OpMode {
         preloadTrimTps = Math.max(-200, Math.min(0, preloadTrimTps + 20 * step));
         target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
         telemetry.addData("Preload G1 D-pad up/down", "%.0f TPS (%+d trim)", target, preloadTrimTps);
-        if (rapid) telemetry.addLine("Paired preload | rapid garden and flowers | one pass per flower");
+        if (rapid) telemetry.addLine("Paired preload | rapid volleys | one retry below 3 balls if time permits");
         else telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light or partial load" : "Log only");
         drive.localizer.update();
         aim(HOME);
@@ -421,6 +421,7 @@ public abstract class RedNectarAuto extends OpMode {
         // The stationary preload has no Pedro path. Its shooting position is HOME.
         boolean atGoal = before == Stage.PRELOAD && validPose;
         boolean done = false;
+        int held = -1;
         if (goalPath != null && ready && test.stage() != Stage.STOPPED) {
             Pose end = goalPath.endPose();
             double dx = end.x() - pose.x(), dy = end.y() - pose.y();
@@ -431,7 +432,23 @@ public abstract class RedNectarAuto extends OpMode {
                 double lateral = test.leftFlower() ? pose.y() - end.y() : pose.x() - end.x();
                 atGoal &= Math.abs(lateral) <= .75;
             }
-            if (moving) {
+            if (rapid && (before == Stage.FLOWER_FINISH || before == Stage.FLOWER_COLLECT)
+                    && miss <= 3 && Math.abs(test.leftFlower() ? dy : dx) <= .75) {
+                // Leave room for the short pullback inside the 5 inch contact window.
+                held = inventory.estimate();
+            }
+            boolean rolling = test.canRollIntoLeft(dx, dy, turn) && !flowerAlign.needsStop();
+            if (rolling) {
+                Velocity v = drive.velocity();
+                rolling = Math.hypot(v.vx, v.vy) <= 34 && Math.abs(v.omega) <= Math.toRadians(35);
+            }
+            if (rolling) {
+                atGoal = done = true;
+                RobotLog.ii("Red2Test", "Rolling left entry miss=%.2f lateral=%.2f heading=%.2f", miss, dy, turn);
+            } else if (rapid && (before == Stage.FLOWER_BACK || before == Stage.FLOWER_RETURN)) {
+                // Reverse direction directly, without a Pedro hold at either end of the retry.
+                done = atGoal;
+            } else if (moving) {
                 boolean correcting = test.correcting();
                 done = test.endpointDone(drive.isBusy(), atGoal);
                 if ((correcting || (flowerLeg && done) || before == Stage.SQUARE_UP || before == Stage.LEFT_APPROACH
@@ -466,7 +483,7 @@ public abstract class RedNectarAuto extends OpMode {
                 && flowerAlign.waiting(this, drive, path.endPose(), pose, done && atGoal, sampleTime)) {
             done = false;
         }
-        test.update(sampleTime, ready, aligned, target, speed, done, atGoal);
+        test.update(sampleTime, ready, aligned, target, speed, done, atGoal, held);
         Stage stage = test.stage();
         if (rapid && (stage != before || wasOpen != test.open()))
             RobotLog.ii("NectarRapid", "%s -> %s left=%b open=%b feedMs=%d loaded=%b empty=%b",
@@ -513,14 +530,18 @@ public abstract class RedNectarAuto extends OpMode {
                         : Paths.line(pose, RED_PARK).constant(test.leftFlower() ? RED_PARK.heading() : Math.PI / 2)
                         .with(Constants.foresightConfig.maxPathSpeed.at(1.0));
             } else if (stage == Stage.FLOWER_BACK) {
-                double back = GardenTestSequence.FLOWER_PULLBACK_IN;
+                double back = rapid ? 1.5 : GardenTestSequence.FLOWER_PULLBACK_IN;
+                if (rapid) RobotLog.ii("NectarRapid", "Flower retry left=%b count=%d t=%.3f",
+                        test.leftFlower(), held, getRuntime());
                 Pose pullback = test.leftFlower() ? new Pose(pose.x() + back, pose.y(), Math.PI)
                         : new Pose(pose.x(), pose.y() - back, Math.PI / 2);
                 flowerBack = Paths.line(pose, pullback).constant(pullback.heading())
                         .with(Constants.foresightConfig.maxPathSpeed.at(GardenTestSequence.FLOWER_BACK_SPEED));
             } else if (stage == Stage.FLOWER_RETURN) {
                 Pose contact = flowerGoal(stage).endPose();
-                flowerReturn = Paths.line(pose, contact).constant(contact.heading());
+                Pose from = rapid && Math.hypot(pose.x() - contact.x(), pose.y() - contact.y()) < .1
+                        ? flowerBack.endPose() : pose;
+                flowerReturn = Paths.line(from, contact).constant(contact.heading());
             }
             if (stage == Stage.FLOWER_COLLECT || stage == Stage.FLOWER_FINISH) {
                 RobotLog.ii("Red2Test", "loader hold command=%.4f pwm=%b", matchLoader.position(), matchLoader.pwmEnabled());

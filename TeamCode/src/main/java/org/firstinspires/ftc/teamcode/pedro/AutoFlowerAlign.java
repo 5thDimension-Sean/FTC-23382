@@ -36,8 +36,10 @@ final class AutoFlowerAlign {
                 pose.y() - right * Math.cos(pose.heading()), pose.heading());
     }
 
+    boolean needsStop() { return enabled && camera.available(); }
+
     boolean waiting(OpMode op, Follower drive, Pose staging, Pose pose, boolean settled, long now) {
-        if (!enabled || !camera.available()) return false;
+        if (!needsStop()) return false;
         if (!active && !settled) return false;
         active = true;
         if (settled) camera.poll();

@@ -83,9 +83,22 @@ public final class GardenTestSequence {
     private static final long LEFT_FEED_LIMIT_NS = 27_650_000_000L;
     // Rapid finishes in place. Reserve time only for closing the blocker.
     private static final long PARKED_FEED_LIMIT_NS = 29_250_000_000L;
-    // From the left pickup, allow 3.5 s to reach park, 1 s to aim and
-    // the full final feed window. Only the extra pickup time is optional.
+    // Reserve 3.5 s to park, 1 s to aim and at least 2.5 s for the volley.
     private static final long LEFT_EXTENSION_END_NS = 22_250_000_000L;
+    private static final long RETAKE_NS = 800_000_000L;
+    private boolean flowerRetried;
+
+    // Goal minus pose. Continue through the staging point when the loader is
+    // down and the chassis is already pointing down the left intake lane.
+    public boolean canRollIntoLeft(double dx, double dy, double headingDeg) {
+        return rapid && stage == Stage.LEFT_APPROACH && deployed && !correcting
+                && dx >= -2 && dx <= .5 && Math.abs(dy) <= .65 && Math.abs(headingDeg) <= 3;
+    }
+
+    private boolean needsRetake(int held, long now) {
+        if (!rapid || flowerRetried || parkForTip || held < 0 || held >= 3) return false;
+        return now - started <= (left ? LEFT_EXTENSION_END_NS - RETAKE_NS : 14_000_000_000L);
+    }
     private long settledSince = -1, lastSettleSample = -1;
 
     public static final double ARRIVAL_IN = 1.25;
@@ -103,6 +116,7 @@ public final class GardenTestSequence {
         if ((!retry && stage != Stage.FLOWER_IN) || !deployed
                 || !(Double.isFinite(forwardIn) && forwardIn > contactMargin
                 && Math.abs(lateralIn) <= .75 && Math.abs(headingDeg) <= 4)) return .20;
+        if (rapid && retry) return .35;
         // Start the first push earlier, keeping the same physical contact target.
         if (forwardIn > (retry ? 4 : 4.5)) {
             if (flowerPushStart >= 0) return .20;
@@ -131,6 +145,8 @@ public final class GardenTestSequence {
 
     // The table volley uses the measured pivot and tag trim, not the nominal endpoint.
     public boolean nearGoal(double distance, double headingDeg) {
+        if (rapid && (stage == Stage.FLOWER_BACK || stage == Stage.FLOWER_RETURN))
+            return distance <= .4 && Math.abs(headingDeg) <= 4;
         if (rapid && stage == Stage.FLOWER_IN)
             return distance <= 1.5 && Math.abs(headingDeg) <= 4;
         // A settled push can finish short. Keep the intake running there,
@@ -455,7 +471,7 @@ public final class GardenTestSequence {
 
     // The final safety volley is time-limited even if recovery interrupts it.
     private static final long FINAL_BURST_NS = 1_300_000_000L;
-    private static final long FINAL_WINDOW_NS = 2_500_000_000L;
+    private static final long FINAL_WINDOW_NS = 3_400_000_000L;
     private static final long PARK_FIRST_PULSE_NS = 100_000_000L;
     private static final long PARK_RECOVERY_NS = 350_000_000L;
     private long parkClosedAt = -1;
@@ -473,6 +489,8 @@ public final class GardenTestSequence {
         briefAimLoss = false;
         if (next == Stage.PARK || next == Stage.LEFT_SHOT_RETURN || next == Stage.LEFT_APPROACH) deployed = false;
         if (next == Stage.LEFT_APPROACH) left = true;
+        if (next == Stage.FLOWER_IN) flowerRetried = false;
+        if (next == Stage.FLOWER_BACK) flowerRetried = true;
         if (next == Stage.SQUARE_UP || (left && next == Stage.FLOWER_IN)) deployed = true;
         if (next == Stage.FLOWER_COLLECT || next == Stage.FLOWER_FINISH) {
             loadedSince = -1;
@@ -591,6 +609,11 @@ public final class GardenTestSequence {
 
     public void update(long now, boolean localized, boolean shotAligned, double target, double measured,
                        boolean pathDone, boolean atGoal) {
+        update(now, localized, shotAligned, target, measured, pathDone, atGoal, -1);
+    }
+
+    public void update(long now, boolean localized, boolean shotAligned, double target, double measured,
+                       boolean pathDone, boolean atGoal, int held) {
         double elapsed = (now - since) * 1e-9;
         if (stage == Stage.STOPPED) return;
         if (!localized && stage == Stage.PRELOAD) {
@@ -736,6 +759,15 @@ public final class GardenTestSequence {
                 break;
             case FLOWER_BACK:
             case FLOWER_RETURN:
+                if (rapid) {
+                    // Bound both movements even if Pedro stays busy against a flower.
+                    if (stage == Stage.FLOWER_BACK) {
+                        if (atGoal || elapsed >= .20) enter(Stage.FLOWER_RETURN, now);
+                    } else if (pathDone || elapsed >= .35) {
+                        enter(left ? Stage.FLOWER_COLLECT : Stage.FLOWER_FINISH, now);
+                    }
+                    break;
+                }
                 if (!pathDone) break;
                 if (!atGoal) stop("missed flower waypoint");
                 else enter(stage == Stage.FLOWER_BACK ? Stage.FLOWER_RETURN : Stage.FLOWER_FINISH, now);
@@ -743,19 +775,26 @@ public final class GardenTestSequence {
             case FLOWER_COLLECT:
                 if (!atGoal) stop("lost flower alignment");
                 else if (left) {
-                    // One continuous pass. The ball counter never delays departure.
-                    boolean collected = rapid
-                            ? elapsed >= .78 && (elapsed >= 1.25 || now - started >= LEFT_EXTENSION_END_NS)
-                            : elapsed >= .85;
-                    if (collected) enter(Stage.EXIT_FLOWER, now);
+                    if (!rapid) {
+                        if (elapsed >= .85) enter(Stage.EXIT_FLOWER, now);
+                    } else if (flowerRetried) {
+                        if (elapsed >= .25 || now - started >= LEFT_EXTENSION_END_NS) enter(Stage.EXIT_FLOWER, now);
+                    } else if (elapsed >= .78) {
+                        long remaining = LEFT_EXTENSION_END_NS - (now - started);
+                        if (needsRetake(held, now) && (elapsed >= .95 || remaining <= RETAKE_NS + 100_000_000L))
+                            enter(Stage.FLOWER_BACK, now);
+                        else if (elapsed >= 1.55 || remaining <= 0) enter(Stage.EXIT_FLOWER, now);
+                    }
                 } else if (elapsed >= (rapid ? .38 : .85)) {
                     enter(rapid ? Stage.FLOWER_FINISH : Stage.FLOWER_BACK, now);
                 }
                 break;
             case FLOWER_FINISH:
                 if (!atGoal) stop("lost flower alignment");
-                else if (elapsed >= (rapid ? .40 : .90))
-                    enter(parkForTip ? Stage.EXIT_FLOWER : Stage.FLOWER_SHOT, now);
+                else if (elapsed >= (rapid ? .40 : .90)) {
+                    if (needsRetake(held, now)) enter(Stage.FLOWER_BACK, now);
+                    else enter(parkForTip ? Stage.EXIT_FLOWER : Stage.FLOWER_SHOT, now);
+                }
                 break;
             case FLOWER_CLEAR:
                 if (rapid && left) {
