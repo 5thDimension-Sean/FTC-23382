@@ -14,6 +14,12 @@ final class AutoFlowerAlign {
     private final FlowerApproach approach = new FlowerApproach();
     private boolean enabled, active;
 
+    void enableIfAvailable(OpMode op) {
+        if (!camera.available()) camera.init(op.hardwareMap);
+        enabled = camera.available();
+        camera.idle();
+    }
+
     void preview(OpMode op) {
         if (op.gamepad1.yWasPressed()) {
             enabled = !enabled;
@@ -37,6 +43,10 @@ final class AutoFlowerAlign {
     }
 
     boolean needsStop() { return enabled && camera.available(); }
+
+    Pose stagingTarget(Pose planned) {
+        return shift(planned, approach.offset());
+    }
 
     boolean waiting(OpMode op, Follower drive, Pose staging, Pose pose, boolean settled, long now) {
         if (!needsStop()) return false;

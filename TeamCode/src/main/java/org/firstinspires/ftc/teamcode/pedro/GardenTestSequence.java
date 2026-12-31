@@ -312,6 +312,14 @@ public final class GardenTestSequence {
         return new GardenTestSequence(now, false, minimumTps, true, true);
     }
 
+    // The one-tip route joins the rapid sequence at the top staging point
+    // and takes over again before FLOWER_SHOT to back away and re-aim.
+    static GardenTestSequence topPickup(long started, long now, double minimumTps) {
+        GardenTestSequence pickup = rapidTwoTip(started, minimumTps);
+        pickup.enter(Stage.SQUARE_UP, now);
+        return pickup;
+    }
+
     private GardenTestSequence(long now, boolean retryEnabled, double minimumTps, boolean twoTip, boolean rapid) {
         this.rapid = rapid;
         this.twoTip = twoTip;

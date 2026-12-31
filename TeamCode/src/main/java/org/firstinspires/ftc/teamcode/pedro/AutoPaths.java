@@ -71,6 +71,44 @@ public enum AutoPaths {
         };
     }
 
+    private static final double HIVE_DOWN_X = 58.363319396972656;
+    private static final double HIVE_DOWN_START_Y = 133.40582275390625;
+
+    // Both volleys use the same near-wall pose. Leave the long drive for after preload.
+    private Pose hiveDownShot() {
+        return point(HIVE_DOWN_X, HIVE_DOWN_START_Y - 1.5);
+    }
+
+    /** Red score-table 1TIP. Build the return and park from measured departure poses. */
+    Path[] hiveDown1Tip() {
+        Pose home = point(HIVE_DOWN_X, HIVE_DOWN_START_Y);
+        Pose preload = hiveDownShot();
+        Pose distance = point(HIVE_DOWN_X, 115);
+        Pose staging = point(44, 115);
+        return new Path[] {
+            Paths.line(home, preload).constant(angle(270))
+                    .with(Constants.foresightConfig.maxPathSpeed.at(.20)),
+            Paths.line(preload, distance).heading(turn(270, 180))
+                    .with(Constants.foresightConfig.maxPathSpeed.at(.35)),
+            Paths.line(distance, staging).heading(turn(180, 90))
+                    .with(Constants.foresightConfig.maxPathSpeed.at(.35)),
+            // Leave an inch at the wall with the 13.755-inch forward envelope.
+            Paths.line(staging, point(44, 126.7)).constant(angle(90))
+        };
+    }
+
+    Path hiveDownReturn(Pose clear) {
+        return Paths.curve(clear, point(HIVE_DOWN_X, 111), hiveDownShot())
+                .heading(turn(90, 270)).with(Constants.foresightConfig.maxPathSpeed.at(.35));
+    }
+
+    Path hiveDownPark(Pose shot) {
+        // Pull away from the top wall before the rear corner passes the flower.
+        return Paths.curve(shot, point(HIVE_DOWN_X, 118), point(GardenTestSequence.PARK_X, GardenTestSequence.PARK_Y))
+                .constant(angle(270))
+                .with(Constants.foresightConfig.maxPathSpeed.at(.65));
+    }
+
     // Start at the measured clearance point after backing straight off each flower.
     Path nectarLeftApproach(Pose clear) {
         return Paths.curve(clear, point(11, 108), point(32, 57), point(21, 47))

@@ -2,7 +2,22 @@
 
 The red folder holds byte copies of the five supplied projects. The eight-leg Audience 2TIP supersedes Manual. Blue rotates every path point about (72,72) and adds 180° to headings. Field obstacle coordinates and robot-relative offsets stay fixed. Tangent reversal and the sequence of waits are preserved.
 
-TeamCode's AutoPaths.RED and AutoPaths.BLUE expose audience3Tip(), audience2Tip(), audience1Tip(), scoreTable1Tip() and directPark(). Each builds a fresh Path array in project order. Only Red Audience 3TIP and Blue Audience 3TIP implement commands. Both are selectable under Test and preselect 23382 Teleop under Competition. The other projects' waits remain metadata only.
+### Red 1 tip hive down
+
+Select `Test → 1 tip hive down`. Start at (58.3633, 133.4058) facing 270°. The live Red Alliance Score Table 1TIP project supplied the start and six actions. The remaining waypoints in `red/1 tip hive down.pp.json` are reconstructed and need field confirmation. The separate three-leg Score Table export below is older.
+
+1. Nudge forward 1.50 inches to (58.36, 131.91). Once settled, start an eight-second countdown for the red scoring-table Hive (assumed tags 30–33). Upright confirmation releases the wait immediately. If the countdown expires, close the gate and drive straight to the park sequence with the loader raised. Both stationary volleys require live tag alignment and flywheel readiness before each opening. Four pulses count attempts. There is no exit beam.
+2. Lower the loader, drive 16.91 inches while turning through (58.36, 115), and square up at (44, 115) facing 90°. G1 Y toggles optional camera correction during INIT. Check camera direction before enabling motion.
+3. Intake at (44, 126.7). The shared Red 2 + 1 pickup logic accepts a settled short push and permits one retry on a low count. A separate seventh segment in the file represents the eight-inch reverse from actual contact before raising the loader.
+4. Return to the preload pose (58.36, 131.91) facing 270°, attempt four more shots, then curve away from the flower to park at (10.62, 121.5). With immediate Hive availability, the full eight-attempt run models at 13.1 s. An expired countdown puts the robot in park at about 10.6 s from START. After Hive confirmation the preload and second volley have overall cutoffs at 19 s and 26.5 s respectively. The OpMode stops at 29.5 s. A lost pose or missed path can end the run earlier.
+
+Both shots project to 42.02 inches from the turret pivot. The driver table gives 1,440 TPS with a −20 TPS zone adjustment. The opening is 1.17° right of center. The −1° Red 2 + 1 top-flower trim brings the starting command to 2.17° right. The flywheel spins up during approach with the gate closed. The robot must settle within 0.50 inches and 2° of the shared pose. Each volley then uses the measured pivot and fresh Limelight observations. Confirm the row and trim on the field.
+
+The nominal route is 131.09 inches. A 1,001-sample check per leg on a 141.5-inch field with a 13.755-inch forward extent leaves just 0.28 inches behind the start and about 1.04 inches at pickup. Only intake and reverse overlap the top flower polygon. Hand-check the actual loader, rear clearance and turn before a powered run. The JSON omits sensor gates, optional retry, timing and live offsets.
+
+`tools/CheckHiveDownRoute.java` samples Pedro paths and estimates 8.06 s of driving with the project acceleration settings and approximate speed caps. With 1.04 s spin-up, a 0.50 s camera window and no retry or additional aim correction, it estimates 13.82 s to park if the Hive is upright at 1.5 s, 15.34 s at 3 s and 17.34 s at 5 s. The 15 s goal is a planning estimate. Check the final Driver Station telemetry for elapsed time, first upright confirmation and feed attempts. The `HiveDown` log includes pose, target and measured TPS, turret command and expected angle for each volley.
+
+TeamCode's AutoPaths.RED and AutoPaths.BLUE expose audience3Tip(), audience2Tip(), audience1Tip(), scoreTable1Tip() and directPark(). Each builds a fresh Path array in project order. The 3TIP autos and red Hive Down are selectable under Test and preselect 23382 Teleop under Competition.
 
 ## Setup and desktop checks
 
