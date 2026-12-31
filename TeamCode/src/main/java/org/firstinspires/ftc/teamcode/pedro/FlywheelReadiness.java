@@ -13,6 +13,7 @@ public final class FlywheelReadiness {
     private double lastTarget;
 
     public static final double MOVING_ENTRY_TPS = 45;
+    private static final double MOVING_DIP_TPS = 60;
     private static final long BURST_DIP_NS = 450_000_000L;
     private static final double MAX_DIP_TPS = 220;
     private long dipSince = -1;
@@ -93,7 +94,7 @@ public final class FlywheelReadiness {
             return feeding;
         }
 
-        if (deficit >= 80 && dipSince < 0) dipSince = now;
+        if (deficit >= (moving ? MOVING_DIP_TPS : 80) && dipSince < 0) dipSince = now;
         if (deficit <= MOVING_ENTRY_TPS) {
             dipSince = -1;
             lastReadyTarget = target;
@@ -161,7 +162,7 @@ public final class FlywheelReadiness {
             return trialFeed(false, target, measured, now, moving);
         }
         if (!feeding) return trialFeed(true, target, measured, now, moving);
-        if (target - measured >= 80 && dipSince < 0) dipSince = now;
+        if (target - measured >= (moving ? MOVING_DIP_TPS : 80) && dipSince < 0) dipSince = now;
         if (target - measured <= MOVING_ENTRY_TPS) dipSince = -1;
         return true;
     }

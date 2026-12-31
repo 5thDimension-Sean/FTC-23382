@@ -727,8 +727,18 @@ public class teleop extends OpMode {
             shooting = readiness.update(autoFeed && tracking && confirmedFrame && tagReady, shotTarget, flywheelVelocity, now);
         } else if (pairedFire) {
             boolean ready = readiness.driverFeed(autoFeed && validTrial, shotTarget, flywheelVelocity, now, movingTrial);
-            shooting = pairBlocker.update(ready, shotTarget, flywheelVelocity, now);
+            // While driving, the virtual range and target TPS move every loop.
+            // Requiring an 80 ms stationary ±20 TPS window after each pair can
+            // therefore strand the blocker in RECOVERY. Use the same ±45 TPS
+            // band that qualified the moving feed; stationary pairs retain the
+            // tighter settling check.
+            double recoveryMinimum = movingTrial
+                    ? shotTarget - FlywheelReadiness.MOVING_ENTRY_TPS : 0;
+            shooting = pairBlocker.update(ready, shotTarget, flywheelVelocity, now, recoveryMinimum);
             telemetry.addData("Paired blocker", pairBlocker.phase());
+            if (movingTrial && pairBlocker.phase().equals("RECOVERY")) {
+                telemetry.addData("Pair recovery", "Moving band: %.0f TPS", recoveryMinimum);
+            }
         } else {
             shooting = readiness.rapidDriverFeed(rapidFeed, autoFeed && validTrial, shotTarget,
                     flywheelVelocity, now, movingTrial);
