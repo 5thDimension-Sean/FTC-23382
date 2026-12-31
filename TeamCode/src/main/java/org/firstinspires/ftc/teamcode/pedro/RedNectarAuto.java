@@ -53,7 +53,7 @@ public abstract class RedNectarAuto extends OpMode {
     private long nextSample, nextAimLog;
     private long nextShotLog, nextDriveLog, brakeStarted;
     // Preload uses its own corner calibration and driver trim.
-    private int preloadTrimTps = -150;
+    private int preloadTrimTps = -160;
     private GardenTestSequence test;
     private boolean initialized, stopped;
     private double target;
@@ -521,6 +521,8 @@ public abstract class RedNectarAuto extends OpMode {
         }
         if (stage != before) {
             if (stage == Stage.SQUARE_UP || stage == Stage.LEFT_APPROACH) flowerAlign.beginApproach();
+            if (rapid && stage == Stage.FLOWER_CLEAR && !test.leftFlower())
+                topCorrection = tableAim.trim() - tableOffset(Stage.FLOWER_SHOT);
             if (stage == Stage.FLOWER_IN) {
                 if (test.leftFlower()) leftIntake = flowerAlign.pickup(leftIntake, pose);
                 else flower = flowerAlign.pickup(flower, pose);
@@ -569,7 +571,9 @@ public abstract class RedNectarAuto extends OpMode {
             }
             if (stage == Stage.FAR_SHOT || stage == Stage.FLOWER_FINISH || stage == Stage.LEFT_SHOT_RETURN
                     || (rapid && stage == Stage.FLOWER_COLLECT && !test.leftFlower())) {
-                if (rapid && !test.leftFlower() && stage != Stage.FAR_SHOT)
+                if (rapid && test.leftFlower() && stage == Stage.LEFT_SHOT_RETURN)
+                    tableAim.seedTop(topCorrection, tableOffset(stage));
+                else if (rapid && !test.leftFlower() && stage != Stage.FAR_SHOT)
                     tableAim.seedTop(topCorrection, tableOffset(stage));
                 else tableAim.reset(tableOffset(stage));
             }

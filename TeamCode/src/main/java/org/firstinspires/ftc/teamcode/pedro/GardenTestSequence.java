@@ -432,7 +432,7 @@ public final class GardenTestSequence {
 
     public boolean intakeRunning() {
         return stage != Stage.WAIT_PINPOINT && stage != Stage.STOPPED && stage != Stage.EXIT_FLOWER
-                && stage != Stage.PARK && (!recoveringPose() || briefAimLoss);
+                && stage != Stage.PARK;
     }
 
     // The crossing travels monotonically toward +Y. Latch once, even if odometry jitters.
@@ -443,7 +443,10 @@ public final class GardenTestSequence {
 
     // Lower only after leaving the top flower and turning into the left lane.
     public void leftPosition(double y) {
-        if (!audienceReturn && stage == Stage.LEFT_APPROACH && Double.isFinite(y) && y <= 75) deployed = true;
+        if (!audienceReturn && stage == Stage.LEFT_APPROACH && Double.isFinite(y) && y <= 75) {
+            deployed = true;
+            leftLoaderReady = true;
+        }
     }
 
     public Stage stage() { return stage; }
@@ -492,7 +495,7 @@ public final class GardenTestSequence {
         double transferBoost = ShotTable.rapidFeedBoost(range, true, x, y);
         // Separate rapid trims for the three distances. The 18:29 run sent
         // both parked shots past the red opening and the top volley ran high.
-        double reduction = stage == Stage.FAR_SHOT ? 70 : left ? 30 : 35;
+        double reduction = stage == Stage.FAR_SHOT ? 75 : 35;
         return base + transferBoost - reduction;
     }
 
@@ -521,8 +524,11 @@ public final class GardenTestSequence {
         lostAt = -1;
         briefAimLoss = false;
         if (next != Stage.GARDEN) gardenArrivedAt = -1;
-        if (next == Stage.PARK || next == Stage.LEFT_SHOT_RETURN
+        boolean parkingAfterLeftFlower = left && stage == Stage.FLOWER_CLEAR
+                && next == Stage.PARK;
+        if ((next == Stage.PARK && !parkingAfterLeftFlower) || next == Stage.LEFT_SHOT_RETURN
                 || (next == Stage.LEFT_APPROACH && !rapid)) deployed = false;
+        if (next == Stage.LEFT_APPROACH) leftLoaderReady = false;
         if (next == Stage.LEFT_APPROACH) left = true;
         if (next == Stage.FLOWER_IN) flowerRetried = false;
         if (next == Stage.FLOWER_BACK) flowerRetried = true;
@@ -834,9 +840,9 @@ public final class GardenTestSequence {
                         long remaining = LEFT_EXTENSION_END_NS - (now - started);
                         if (needsRetake(held, now) && (elapsed >= .95 || remaining <= RETAKE_NS + 100_000_000L))
                             enter(Stage.FLOWER_BACK, now);
-                        else if (elapsed >= 1.55 || remaining <= 0) enter(Stage.EXIT_FLOWER, now);
+                        else if (elapsed >= 1.10) enter(Stage.EXIT_FLOWER, now);
                     }
-                } else if (elapsed >= (rapid ? .38 : .85)) {
+                } else if (elapsed >= (hiveDownPickup ? .85 : rapid ? (held >= 3 ? .38 : .68) : .85)) {
                     enter(rapid ? Stage.FLOWER_FINISH : Stage.FLOWER_BACK, now);
                 }
                 break;
