@@ -71,6 +71,56 @@ public enum AutoPaths {
         };
     }
 
+    Pose nectar25Home() {
+        return point(33.2081, 7.75).withHeading(angle(180));
+    }
+
+    private Pose nectar25LeftStaging() { return point(23.4849, 47); }
+    private Pose nectar25ParkPose() { return point(11.7186, 88.5633); }
+
+    Path[] nectar25(Pose home) {
+        Pose pickup = point(14.8, 7.75), shot = point(31.8708, 132.5);
+        Pose top = point(45.4, 118.3065);
+        return new Path[] {
+            Paths.line(home, pickup).constant(angle(180)),
+            // Gain wall clearance before yawing and keep the chassis west of the Hive.
+            Paths.curve(pickup, point(28, 32), point(35, 96), shot)
+                    .heading(Interpolator.piecewise().until(.18, turn(180, 180))
+                            .until(.88, easedTurn(180, 270)).until(1, turn(270, 270))),
+            // Pull away from the top wall before turning through 180 degrees.
+            Paths.curve(shot, point(31.8708, 107), point(45.4, 103), top)
+                    .heading(Interpolator.piecewise().until(.23, turn(270, 270))
+                            .until(.84, easedTurn(270, 450)).until(1, turn(90, 90)))
+                    .with(Constants.foresightConfig.maxPathSpeed.at(.55)),
+            Paths.line(top, point(45.4, 126.7)).constant(angle(90)),
+            Paths.line(nectar25LeftStaging(), point(14.8, 47)).constant(angle(180))
+        };
+    }
+
+    Path nectar25LeftApproach(Pose clear) {
+        return Paths.curve(clear, point(28, 99), point(26.5296, 72.5791), nectar25LeftStaging())
+                .heading(easedTurn(90, 180))
+                .with(Constants.foresightConfig.maxPathSpeed.at(.90));
+    }
+
+    Path nectar25AudienceShot(Pose clear) {
+        return Paths.line(clear, point(41.897, 9))
+                .heading(Interpolator.piecewise().until(.82, easedTurn(180, 90)).until(1, turn(90, 90)))
+                .with(Constants.foresightConfig.maxPathSpeed.at(.90));
+    }
+
+    Path nectar25Park(Pose from, boolean fromAudienceShot) {
+        if (fromAudienceShot) return Paths.line(from, nectar25ParkPose()).constant(angle(90));
+        if (from.y() > 124) {
+            return Paths.curve(from, point(31, 110), nectar25ParkPose())
+                    .heading(Interpolator.piecewise()
+                            .until(.35, Interpolator.constant(from.heading()))
+                            .until(1, easedTurn(270, 90)));
+        }
+        return Paths.curve(from, point(27, 94), nectar25ParkPose())
+                .heading(Interpolator.linear(from.heading(), angle(90)));
+    }
+
     private static final double HIVE_DOWN_X = 58.363319396972656;
     private static final double HIVE_DOWN_START_Y = 133.40582275390625;
 

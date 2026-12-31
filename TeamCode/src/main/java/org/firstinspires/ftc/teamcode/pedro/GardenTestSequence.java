@@ -25,6 +25,8 @@ public final class GardenTestSequence {
     private boolean retried;
     private final boolean twoTip;
     private final boolean rapid;
+    private final boolean audienceReturn;
+    private long deployedAt;
     private boolean parkForTip;
     private int tiltFrames;
     private long tiltStart, lastTilt;
@@ -83,6 +85,7 @@ public final class GardenTestSequence {
     private static final long LEFT_FEED_LIMIT_NS = 27_650_000_000L;
     // Rapid finishes in place. Reserve time only for closing the blocker.
     private static final long PARKED_FEED_LIMIT_NS = 29_250_000_000L;
+    private static final long AUDIENCE_FEED_LIMIT_NS = 25_900_000_000L;
     // Reserve 3.5 s to park, 1 s to aim and at least 2.5 s for the volley.
     private static final long LEFT_EXTENSION_END_NS = 22_250_000_000L;
     private static final long RETAKE_NS = 800_000_000L;
@@ -312,6 +315,10 @@ public final class GardenTestSequence {
         return new GardenTestSequence(now, false, minimumTps, true, true);
     }
 
+    static GardenTestSequence rapidAudienceReturn(long now, double minimumTps) {
+        return new GardenTestSequence(now, false, minimumTps, true, true, true);
+    }
+
     // The one-tip route joins the rapid sequence at the top staging point
     // and takes over again before FLOWER_SHOT to back away and re-aim.
     static GardenTestSequence topPickup(long started, long now, double minimumTps) {
@@ -321,7 +328,13 @@ public final class GardenTestSequence {
     }
 
     private GardenTestSequence(long now, boolean retryEnabled, double minimumTps, boolean twoTip, boolean rapid) {
+        this(now, retryEnabled, minimumTps, twoTip, rapid, false);
+    }
+
+    private GardenTestSequence(long now, boolean retryEnabled, double minimumTps, boolean twoTip, boolean rapid,
+                               boolean audienceReturn) {
         this.rapid = rapid;
+        this.audienceReturn = audienceReturn;
         this.twoTip = twoTip;
         if (!Double.isFinite(minimumTps) || minimumTps <= 0) throw new IllegalArgumentException("Feed speed");
         started = now;
@@ -422,13 +435,13 @@ public final class GardenTestSequence {
 
     // The crossing travels monotonically toward +Y. Latch once, even if odometry jitters.
     public void crossingPosition(double y, double gardenY, double shotY) {
-        if (stage == Stage.CROSS && Double.isFinite(y) && shotY > gardenY
+        if (!audienceReturn && stage == Stage.CROSS && Double.isFinite(y) && shotY > gardenY
                 && y >= (gardenY + shotY) / 2 && y < shotY) deployed = true;
     }
 
     // Lower only after leaving the top flower and turning into the left lane.
     public void leftPosition(double y) {
-        if (stage == Stage.LEFT_APPROACH && Double.isFinite(y) && y <= 75) deployed = true;
+        if (!audienceReturn && stage == Stage.LEFT_APPROACH && Double.isFinite(y) && y <= 75) deployed = true;
     }
 
     public Stage stage() { return stage; }
@@ -467,7 +480,11 @@ public final class GardenTestSequence {
     // Apply the same transfer correction as TeleOp before the first-ball
     // reduction. An unsupported table range must keep its zero target.
     public double tableShotTps(double range, double x, double y) {
-        double base = rapid && left && stage == Stage.FLOWER_SHOT ? parkShotTps(range, x, y)
+        boolean audienceShot = audienceReturn && left && stage == Stage.FLOWER_SHOT;
+        boolean gardenReturn = audienceReturn && stage == Stage.FAR_SHOT;
+        double base = audienceShot || gardenReturn
+                ? returnShotTps(range, x, y)
+                : rapid && left && stage == Stage.FLOWER_SHOT ? parkShotTps(range, x, y)
                 : stage == Stage.FAR_SHOT ? gardenShotTps(range, x, y) : flowerShotTps(range, x, y);
         if (!rapid || (stage != Stage.FAR_SHOT && stage != Stage.FLOWER_SHOT) || base <= 0) return base;
         double transferBoost = ShotTable.rapidFeedBoost(range, true, x, y);
@@ -475,6 +492,12 @@ public final class GardenTestSequence {
         // both parked shots past the red opening and the top volley ran high.
         double reduction = stage == Stage.FAR_SHOT ? 70 : left ? 30 : 35;
         return base + transferBoost - reduction;
+    }
+
+    private static double returnShotTps(double range, double x, double y) {
+        if (!(range >= 36 && range <= 60 && Double.isFinite(x + y))) return 0;
+        return Math.round(ShotTable.TRIAL_UNALIGNED.ticksPerSecond(range)
+                + ShotTable.trialZoneAdjustment(true, x, y, false)) + 20;
     }
 
     // The final safety volley is time-limited even if recovery interrupts it.
@@ -499,7 +522,7 @@ public final class GardenTestSequence {
         if (next == Stage.LEFT_APPROACH) left = true;
         if (next == Stage.FLOWER_IN) flowerRetried = false;
         if (next == Stage.FLOWER_BACK) flowerRetried = true;
-        if (next == Stage.SQUARE_UP || (left && next == Stage.FLOWER_IN)) deployed = true;
+        if (!audienceReturn && (next == Stage.SQUARE_UP || (left && next == Stage.FLOWER_IN))) deployed = true;
         if (next == Stage.FLOWER_COLLECT || next == Stage.FLOWER_FINISH) {
             loadedSince = -1;
             loadedSamples = 0;
@@ -564,13 +587,21 @@ public final class GardenTestSequence {
         accountRapidFeed(now);
         boolean reservePark = stage == Stage.FLOWER_SHOT
                 && now - started >= (left ? PARKED_FEED_LIMIT_NS : 26_500_000_000L);
+        if (audienceReturn) {
+            long cutoff = stage == Stage.FAR_SHOT ? 10_800_000_000L
+                    : left ? AUDIENCE_FEED_LIMIT_NS : 17_800_000_000L;
+            reservePark = now - started >= cutoff;
+        }
         boolean finalVolley = left && stage == Stage.FLOWER_SHOT;
         boolean finished = finalVolley
                 ? feedNs >= FINAL_BURST_NS || (firstFeedAt >= 0 && now - firstFeedAt >= FINAL_WINDOW_NS)
                 : feedNs >= RAPID_FEED_NS;
         if (finished || reservePark || parkForTip) {
             open = false;
-            if (!localized || !atGoal) return;
+            if (!localized || !atGoal) {
+                if (audienceReturn && reservePark) stop("lost shooting pose at deadline");
+                return;
+            }
             enter(stage == Stage.FAR_SHOT ? Stage.FAR_CLEAR : Stage.FLOWER_CLEAR, now);
             return;
         }
@@ -752,11 +783,17 @@ public final class GardenTestSequence {
                 if (!pathDone) break;
                 if (!atGoal) stop("missed flower staging point");
                 else if (stage == Stage.LEFT_SHOT_RETURN && rapid) {
-                    if (now - started + aimDwellNs() >= PARKED_FEED_LIMIT_NS)
+                    if (audienceReturn && now - started + aimDwellNs() >= AUDIENCE_FEED_LIMIT_NS)
+                        enter(Stage.PARK, now);
+                    else if (now - started + aimDwellNs() >= PARKED_FEED_LIMIT_NS)
                         stop("complete: red loading zone");
                     else enter(Stage.FLOWER_SHOT, now);
                 } else if (stage == Stage.LEFT_SHOT_RETURN)
                     enter(now - started + aimDwellNs() >= LEFT_FEED_LIMIT_NS ? Stage.PARK : Stage.FLOWER_SHOT, now);
+                else if (audienceReturn && !deployed) {
+                    deployed = true;
+                    deployedAt = now;
+                } else if (audienceReturn && now - deployedAt < 200_000_000L) break;
                 else enter(Stage.FLOWER_IN, now);
                 break;
             case FLOWER_IN:
@@ -806,13 +843,18 @@ public final class GardenTestSequence {
                 break;
             case FLOWER_CLEAR:
                 if (rapid && left) {
-                    if (elapsed >= .10) stop("complete: red loading zone");
+                    if (elapsed >= .10) {
+                        if (audienceReturn) enter(Stage.PARK, now);
+                        else stop("complete: red loading zone");
+                    }
                 } else if (elapsed >= .18) enter(left ? Stage.PARK : Stage.EXIT_FLOWER, now);
                 break;
             case EXIT_FLOWER:
                 if (atGoal) {
-                    if (left) enter(Stage.LEFT_SHOT_RETURN, now);
+                    if (left) enter(audienceReturn && now - started >= LEFT_EXTENSION_END_NS
+                            ? Stage.PARK : Stage.LEFT_SHOT_RETURN, now);
                     else if (parkForTip) enter(Stage.PARK, now);
+                    else if (audienceReturn && now - started >= 18_750_000_000L) enter(Stage.PARK, now);
                     else if (twoTip && (rapid || now - started <= LEFT_START_LIMIT_NS)) enter(Stage.LEFT_APPROACH, now);
                     else enter(Stage.PARK, now);
                 }

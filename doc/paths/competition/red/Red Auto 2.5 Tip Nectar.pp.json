@@ -1,0 +1,823 @@
+{
+  "version": "2.0.0",
+  "timestamp": "2026-12-31T00:00:00.000Z",
+  "startPoint": {
+    "x": 33.2081,
+    "y": 7.75,
+    "headingDeg": 180,
+    "locked": false
+  },
+  "lines": [
+    {
+      "id": "nectar25-1",
+      "color": "#4e79a7",
+      "name": "Intake garden",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 14.8,
+        "y": 7.75
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 180,
+        "reverse": false,
+        "startDeg": 180,
+        "endDeg": 180
+      },
+      "waitBeforeMs": 2030,
+      "waitAfterMs": 0,
+      "waitBeforeName": "Paired preload",
+      "waitAfterName": ""
+    },
+    {
+      "id": "nectar25-2",
+      "color": "#f28e2b",
+      "name": "Cross and shoot garden",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 31.8708,
+        "y": 132.5
+      },
+      "controlPoints": [
+        {
+          "x": 28,
+          "y": 32
+        },
+        {
+          "x": 35,
+          "y": 96
+        }
+      ],
+      "heading": {
+        "type": "piecewise",
+        "reverse": false,
+        "degrees": 0,
+        "startDeg": 180,
+        "endDeg": 270,
+        "piecewiseHeading": {
+          "segments": [
+            {
+              "startProgress": 0,
+              "endProgress": 0.18,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 180,
+                "endDeg": 180
+              }
+            },
+            {
+              "startProgress": 0.18,
+              "endProgress": 0.23249999999999998,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 180.0,
+                "endDeg": 181.98529411764707
+              }
+            },
+            {
+              "startProgress": 0.23249999999999998,
+              "endProgress": 0.285,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 181.98529411764707,
+                "endDeg": 187.94117647058823
+              }
+            },
+            {
+              "startProgress": 0.285,
+              "endProgress": 0.53,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 187.94117647058823,
+                "endDeg": 225.0
+              }
+            },
+            {
+              "startProgress": 0.53,
+              "endProgress": 0.7749999999999999,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 225.0,
+                "endDeg": 262.05882352941177
+              }
+            },
+            {
+              "startProgress": 0.7749999999999999,
+              "endProgress": 0.8274999999999999,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 262.05882352941177,
+                "endDeg": 268.0147058823529
+              }
+            },
+            {
+              "startProgress": 0.8274999999999999,
+              "endProgress": 0.8799999999999999,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 268.0147058823529,
+                "endDeg": 270.0
+              }
+            },
+            {
+              "startProgress": 0.88,
+              "endProgress": 1,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 270,
+                "endDeg": 270
+              }
+            }
+          ]
+        }
+      },
+      "waitBeforeMs": 0,
+      "waitAfterMs": 2290,
+      "waitBeforeName": "",
+      "waitAfterName": "Garden rapid volley"
+    },
+    {
+      "id": "nectar25-3",
+      "color": "#59a14f",
+      "name": "Align with top flower",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 45.4,
+        "y": 118.3065
+      },
+      "controlPoints": [
+        {
+          "x": 31.8708,
+          "y": 107
+        },
+        {
+          "x": 45.4,
+          "y": 103
+        }
+      ],
+      "heading": {
+        "type": "piecewise",
+        "reverse": false,
+        "degrees": 0,
+        "startDeg": 270,
+        "endDeg": 90,
+        "piecewiseHeading": {
+          "segments": [
+            {
+              "startProgress": 0,
+              "endProgress": 0.23,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 270,
+                "endDeg": 270
+              }
+            },
+            {
+              "startProgress": 0.23,
+              "endProgress": 0.27575,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 270.0,
+                "endDeg": 273.97058823529414
+              }
+            },
+            {
+              "startProgress": 0.27575,
+              "endProgress": 0.3215,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 273.97058823529414,
+                "endDeg": 285.88235294117646
+              }
+            },
+            {
+              "startProgress": 0.3215,
+              "endProgress": 0.535,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 285.88235294117646,
+                "endDeg": 0.0
+              }
+            },
+            {
+              "startProgress": 0.535,
+              "endProgress": 0.7484999999999999,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 0.0,
+                "endDeg": 74.11764705882354
+              }
+            },
+            {
+              "startProgress": 0.7484999999999999,
+              "endProgress": 0.79425,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 74.11764705882354,
+                "endDeg": 86.02941176470586
+              }
+            },
+            {
+              "startProgress": 0.79425,
+              "endProgress": 0.84,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 86.02941176470586,
+                "endDeg": 90.0
+              }
+            },
+            {
+              "startProgress": 0.84,
+              "endProgress": 1,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 90,
+                "endDeg": 90
+              }
+            }
+          ]
+        }
+      },
+      "waitBeforeMs": 0,
+      "waitAfterMs": 350,
+      "waitBeforeName": "",
+      "waitAfterName": "Flower alignment and loader deployment"
+    },
+    {
+      "id": "nectar25-4",
+      "color": "#e15759",
+      "name": "Intake top flower and shoot",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 45.4,
+        "y": 126.7
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 90,
+        "reverse": false,
+        "startDeg": 90,
+        "endDeg": 90
+      },
+      "waitBeforeMs": 0,
+      "waitAfterMs": 3070,
+      "waitBeforeName": "",
+      "waitAfterName": "Collect and shoot top flower"
+    },
+    {
+      "id": "nectar25-5",
+      "color": "#76b7b2",
+      "name": "Reverse clear of top flower",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 45.4,
+        "y": 118.7
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 90,
+        "reverse": false,
+        "startDeg": 90,
+        "endDeg": 90
+      },
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    },
+    {
+      "id": "nectar25-6",
+      "color": "#b07aa1",
+      "name": "Align with left flower",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 23.4849,
+        "y": 47
+      },
+      "controlPoints": [
+        {
+          "x": 28,
+          "y": 99
+        },
+        {
+          "x": 26.5296,
+          "y": 72.5791
+        }
+      ],
+      "heading": {
+        "type": "piecewise",
+        "reverse": false,
+        "degrees": 0,
+        "startDeg": 90.0,
+        "endDeg": 180.0,
+        "piecewiseHeading": {
+          "segments": [
+            {
+              "startProgress": 0,
+              "endProgress": 0.075,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 90.0,
+                "endDeg": 91.98529411764706
+              }
+            },
+            {
+              "startProgress": 0.075,
+              "endProgress": 0.15,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 91.98529411764706,
+                "endDeg": 97.94117647058823
+              }
+            },
+            {
+              "startProgress": 0.15,
+              "endProgress": 0.5,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 97.94117647058823,
+                "endDeg": 135.0
+              }
+            },
+            {
+              "startProgress": 0.5,
+              "endProgress": 0.85,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 135.0,
+                "endDeg": 172.05882352941177
+              }
+            },
+            {
+              "startProgress": 0.85,
+              "endProgress": 0.925,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 172.05882352941177,
+                "endDeg": 178.01470588235293
+              }
+            },
+            {
+              "startProgress": 0.925,
+              "endProgress": 1,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 178.01470588235293,
+                "endDeg": 180.0
+              }
+            }
+          ]
+        }
+      },
+      "waitBeforeMs": 0,
+      "waitAfterMs": 350,
+      "waitBeforeName": "",
+      "waitAfterName": "Flower alignment and loader deployment"
+    },
+    {
+      "id": "nectar25-7",
+      "color": "#4e79a7",
+      "name": "Intake left flower",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 14.8,
+        "y": 47
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 180,
+        "reverse": false,
+        "startDeg": 180,
+        "endDeg": 180
+      },
+      "waitBeforeMs": 0,
+      "waitAfterMs": 1550,
+      "waitBeforeName": "",
+      "waitAfterName": "Collect left flower"
+    },
+    {
+      "id": "nectar25-8",
+      "color": "#f28e2b",
+      "name": "Reverse clear of left flower",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 22.8,
+        "y": 47
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 180,
+        "reverse": false,
+        "startDeg": 180,
+        "endDeg": 180
+      },
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    },
+    {
+      "id": "nectar25-9",
+      "color": "#59a14f",
+      "name": "Return to audience shot",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 41.897,
+        "y": 9
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "piecewise",
+        "reverse": false,
+        "degrees": 0,
+        "startDeg": 180.0,
+        "endDeg": 90,
+        "piecewiseHeading": {
+          "segments": [
+            {
+              "startProgress": 0.0,
+              "endProgress": 0.06149999999999999,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 180.0,
+                "endDeg": 178.01470588235293
+              }
+            },
+            {
+              "startProgress": 0.06149999999999999,
+              "endProgress": 0.12299999999999998,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 178.01470588235293,
+                "endDeg": 172.05882352941177
+              }
+            },
+            {
+              "startProgress": 0.12299999999999998,
+              "endProgress": 0.41,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 172.05882352941177,
+                "endDeg": 135.0
+              }
+            },
+            {
+              "startProgress": 0.41,
+              "endProgress": 0.697,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 135.0,
+                "endDeg": 97.94117647058823
+              }
+            },
+            {
+              "startProgress": 0.697,
+              "endProgress": 0.7585,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 97.94117647058823,
+                "endDeg": 91.98529411764706
+              }
+            },
+            {
+              "startProgress": 0.7585,
+              "endProgress": 0.82,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 91.98529411764706,
+                "endDeg": 90.0
+              }
+            },
+            {
+              "startProgress": 0.82,
+              "endProgress": 1,
+              "interpolationType": "linear",
+              "reversed": false,
+              "continueFromPrevious": false,
+              "parameters": {
+                "startDeg": 90,
+                "endDeg": 90
+              }
+            }
+          ]
+        }
+      },
+      "waitBeforeMs": 0,
+      "waitAfterMs": 2260,
+      "waitBeforeName": "",
+      "waitAfterName": "Audience rapid volley when upright"
+    },
+    {
+      "id": "nectar25-10",
+      "color": "#e15759",
+      "name": "Park",
+      "locked": false,
+      "kind": "atomic",
+      "endPoint": {
+        "x": 11.7186,
+        "y": 88.5633
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 90,
+        "reverse": false,
+        "startDeg": 90,
+        "endDeg": 90
+      },
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    }
+  ],
+  "shapes": [
+    {
+      "id": "biobuzz-red-hive",
+      "name": "Red HIVE",
+      "vertices": [
+        {
+          "x": 46,
+          "y": 50
+        },
+        {
+          "x": 48.6,
+          "y": 50
+        },
+        {
+          "x": 48.6,
+          "y": 91.4
+        },
+        {
+          "x": 46,
+          "y": 91.4
+        }
+      ],
+      "color": "#dc2626",
+      "fillColor": "#ff6b6b"
+    },
+    {
+      "id": "biobuzz-blue-hive",
+      "name": "Blue HIVE",
+      "vertices": [
+        {
+          "x": 96.5,
+          "y": 91.4
+        },
+        {
+          "x": 93.9,
+          "y": 91.4
+        },
+        {
+          "x": 93.9,
+          "y": 50
+        },
+        {
+          "x": 96.5,
+          "y": 50
+        }
+      ],
+      "color": "#2563eb",
+      "fillColor": "#60a5fa"
+    },
+    {
+      "id": "biobuzz-flower-top",
+      "name": "Scoring-Side FLOWER",
+      "vertices": [
+        {
+          "x": 43.4,
+          "y": 141.5
+        },
+        {
+          "x": 50.1,
+          "y": 141.5
+        },
+        {
+          "x": 50.1,
+          "y": 139.4
+        },
+        {
+          "x": 46.75,
+          "y": 137.7
+        },
+        {
+          "x": 43.4,
+          "y": 139.4
+        }
+      ],
+      "color": "#dc2626",
+      "fillColor": "#ff6b6b"
+    },
+    {
+      "id": "biobuzz-flower-right",
+      "name": "Blue Alliance FLOWER",
+      "vertices": [
+        {
+          "x": 141.5,
+          "y": 98.1
+        },
+        {
+          "x": 139.4,
+          "y": 98.1
+        },
+        {
+          "x": 137.7,
+          "y": 94.75
+        },
+        {
+          "x": 139.4,
+          "y": 91.4
+        },
+        {
+          "x": 141.5,
+          "y": 91.4
+        }
+      ],
+      "color": "#2563eb",
+      "fillColor": "#60a5fa"
+    },
+    {
+      "id": "biobuzz-flower-bottom",
+      "name": "Audience-Side FLOWER",
+      "vertices": [
+        {
+          "x": 91.15,
+          "y": 0
+        },
+        {
+          "x": 97.8,
+          "y": 0
+        },
+        {
+          "x": 97.8,
+          "y": 2.1
+        },
+        {
+          "x": 94.5,
+          "y": 3.8
+        },
+        {
+          "x": 91.15,
+          "y": 2.1
+        }
+      ],
+      "color": "#2563eb",
+      "fillColor": "#60a5fa"
+    },
+    {
+      "id": "biobuzz-flower-left",
+      "name": "Red Alliance FLOWER",
+      "vertices": [
+        {
+          "x": 0,
+          "y": 50.35
+        },
+        {
+          "x": 2.1,
+          "y": 50.35
+        },
+        {
+          "x": 3.8,
+          "y": 47
+        },
+        {
+          "x": 2.1,
+          "y": 43.65
+        },
+        {
+          "x": 0,
+          "y": 43.65
+        }
+      ],
+      "color": "#dc2626",
+      "fillColor": "#ff6b6b"
+    }
+  ],
+  "sequence": [
+    {
+      "kind": "path",
+      "lineId": "nectar25-1"
+    },
+    {
+      "kind": "path",
+      "lineId": "nectar25-2"
+    },
+    {
+      "kind": "path",
+      "lineId": "nectar25-3"
+    },
+    {
+      "kind": "path",
+      "lineId": "nectar25-4"
+    },
+    {
+      "kind": "path",
+      "lineId": "nectar25-5"
+    },
+    {
+      "kind": "path",
+      "lineId": "nectar25-6"
+    },
+    {
+      "kind": "path",
+      "lineId": "nectar25-7"
+    },
+    {
+      "kind": "path",
+      "lineId": "nectar25-8"
+    },
+    {
+      "kind": "path",
+      "lineId": "nectar25-9"
+    },
+    {
+      "kind": "path",
+      "lineId": "nectar25-10"
+    }
+  ],
+  "fieldPoints": [],
+  "robot": {
+    "forwardVelocity": 80.4866,
+    "strafeVelocity": 66.2776,
+    "aVelocity": 3.141592653589793,
+    "kFriction": 0.1,
+    "rLength": 21.57,
+    "rWidth": 13.44,
+    "drivetrainOffsetX": -2.97,
+    "drivetrainOffsetY": 0,
+    "safetyMargin": 1,
+    "maxAcceleration": 50,
+    "maxDeceleration": 50
+  },
+  "activePaths": []
+}

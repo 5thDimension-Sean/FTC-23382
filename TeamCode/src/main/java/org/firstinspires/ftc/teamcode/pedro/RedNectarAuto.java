@@ -21,12 +21,19 @@ import org.firstinspires.ftc.teamcode.pedro.subsystem.turret;
 /** Shared hardware and Pedro route for the paired and rapid Red Nectar autos. */
 public abstract class RedNectarAuto extends OpMode {
     private final boolean rapid;
+    private final boolean audienceReturn;
+    private final Pose home;
 
     protected RedNectarAuto(boolean rapid) {
-        this.rapid = rapid;
+        this(rapid, false);
     }
 
-    private static final Pose HOME = new Pose(31.5, 6.5, Math.PI);
+    protected RedNectarAuto(boolean rapid, boolean audienceReturn) {
+        this.rapid = rapid;
+        this.audienceReturn = audienceReturn;
+        home = audienceReturn ? AutoPaths.RED.nectar25Home() : new Pose(31.5, 6.5, Math.PI);
+    }
+
     private final ShooterIndicator indicator = new ShooterIndicator();
     private final NectarInventory inventory = new NectarInventory();
     private final turret gun = new turret();
@@ -78,10 +85,11 @@ public abstract class RedNectarAuto extends OpMode {
             drive = Constants.create(hardwareMap, checkedLocalizer);
         } else drive = Constants.create(hardwareMap);
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
-        drive.setPose(HOME);
+        drive.setPose(home);
         drive.update();
-        target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
-        Path[] route = AutoPaths.RED.nectar2Tip(HOME, rapid);
+        target = Constants.flywheelTargetTps(home) + preloadTrimTps;
+        Path[] route = audienceReturn ? AutoPaths.RED.nectar25(home) : AutoPaths.RED.nectar2Tip(home, rapid);
+        if (audienceReturn) flowerAlign.enableIfAvailable(this);
         // Pedro 3.0.2 limits acceleration from measured speed each loop. At rest
         // that can repeatedly request less than breakaway power. Cap speed instead.
         garden = route[0];
@@ -115,14 +123,14 @@ public abstract class RedNectarAuto extends OpMode {
         if (!rapid && gamepad1.aWasPressed()) retryEnabled = !retryEnabled;
         int step = (gamepad1.dpadUpWasPressed() ? 1 : 0) - (gamepad1.dpadDownWasPressed() ? 1 : 0);
         preloadTrimTps = Math.max(-200, Math.min(0, preloadTrimTps + 20 * step));
-        target = Constants.flywheelTargetTps(HOME) + preloadTrimTps;
+        target = Constants.flywheelTargetTps(home) + preloadTrimTps;
         telemetry.addData("Preload G1 D-pad up/down", "%.0f TPS (%+d trim)", target, preloadTrimTps);
         if (rapid) telemetry.addLine("Paired preload | rapid volleys | one retry below 3 balls if time permits");
         else telemetry.addData("G1 A garden retry", retryEnabled ? "One 4 in retry at 30% back / 22% in on light or partial load" : "Log only");
         drive.localizer.update();
-        aim(HOME);
+        aim(home);
         telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
-        telemetry.addData("Red corner start", HOME);
+        telemetry.addData("Red corner start", home);
         if (gamepad1.x != testingLoader) {
             testingLoader = gamepad1.x;
             if (testingLoader) matchLoader.down();
@@ -133,14 +141,16 @@ public abstract class RedNectarAuto extends OpMode {
         telemetry.addData("Loader test: hold G1 X down, release to stow", "command %.4f / port %d",
                 matchLoader.position(), matchLoader.port());
         telemetry.addData("Pose", drive.pose());
-        telemetry.addLine("Garden 100% to 22% > cross 100% > shoot > top flower > shoot > "
-                + (rapid ? "left flower > park > shoot" : "left if clear by 20.5s > shoot > park"));
+        telemetry.addLine("Garden slows to 22% > cross 100% > shoot > top flower > shoot > "
+                + (audienceReturn ? "left flower > audience shot > park"
+                : rapid ? "left flower > park > shoot" : "left if clear by 20.5s > shoot > park"));
     }
 
     @Override public void start() {
         Constants.setTeleOpAutoAlliance(Constants.colorRight);
         matchLoader.drive();
-        test = rapid ? GardenTestSequence.rapidTwoTip(System.nanoTime(), Constants.FLYWHEEL_MIN_FEED_TPS)
+        test = audienceReturn ? GardenTestSequence.rapidAudienceReturn(System.nanoTime(), Constants.FLYWHEEL_MIN_FEED_TPS)
+                : rapid ? GardenTestSequence.rapidTwoTip(System.nanoTime(), Constants.FLYWHEEL_MIN_FEED_TPS)
                 : new GardenTestSequence(System.nanoTime(), retryEnabled, Constants.FLYWHEEL_MIN_FEED_TPS, true);
         resetRuntime();
     }
@@ -189,9 +199,15 @@ public abstract class RedNectarAuto extends OpMode {
         return stage == Stage.FLOWER_SHOT ? leftShot : leftIntake;
     }
 
+    private boolean audienceVolley(Stage stage) {
+        return audienceReturn && test.leftFlower()
+                && (stage == Stage.LEFT_SHOT_RETURN || stage == Stage.FLOWER_SHOT);
+    }
+
     // Use the same trim during pre-aim, tag acquisition and localization recovery.
     // Negative is right from behind the turret. Preserve the paired route's offsets.
     private double tableOffset(Stage stage) {
+        if (audienceVolley(stage)) return 0;
         if (stage == Stage.CROSS || stage == Stage.FAR_SHOT) return rapid ? -3.25 : -1.75;
         if (stage == Stage.LEFT_SHOT_RETURN || (stage == Stage.FLOWER_SHOT && test.leftFlower()))
             return rapid ? -3.5 : -2.0;
@@ -203,11 +219,12 @@ public abstract class RedNectarAuto extends OpMode {
     // Track it from the actual pivot, without motion lead or a fallback to the opposite row.
     private boolean aimFar(Pose pose, long now) {
         Pose pivot = Constants.turretPivot(pose);
-        Pose cell = Constants.hiveCellTarget(false, false);
+        boolean audience = audienceVolley(test.stage());
+        Pose cell = Constants.hiveCellTarget(audience, false);
         double range = Math.hypot(cell.x() - pivot.x(), cell.y() - pivot.y());
         Pose goal = cell;
-        gun.selectAudience(pose, telemetry, false, Constants.colorRight, now);
-        boolean upright = gun.tagConfirmed() && gun.isHiveCellUpright(false) && !gun.isHiveCellTipped(false);
+        gun.selectAudience(pose, telemetry, audience, Constants.colorRight, now);
+        boolean upright = gun.tagConfirmed() && gun.isHiveCellUpright(audience) && !gun.isHiveCellTipped(audience);
         Velocity v = drive.velocity();
         boolean still = Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4);
         // Sample before issuing a new servo command. The lens turns with the turret.
@@ -218,7 +235,7 @@ public abstract class RedNectarAuto extends OpMode {
                 ? tableAim.canSampleRapid(still, upright, gun.commandedAngleDegrees(), now)
                 : acquiring && tableAim.canSample(still && upright, gun.commandedAngleDegrees(), now);
         if (acquiring && canSample) {
-            gun.observeRedTable(tableAim, pivot, goal, now);
+            gun.observeRedRow(tableAim, pivot, goal, audience, now);
         }
         double bearing = Math.atan2(goal.y() - pivot.y(), goal.x() - pivot.x());
         double angle = Math.toDegrees(Math.IEEEremainder(bearing - pivot.heading(), 2 * Math.PI)) + tableAim.trim();
@@ -235,7 +252,7 @@ public abstract class RedNectarAuto extends OpMode {
                 && still && Math.abs(error) <= 1;
         boolean live = upright && (!acquiring ? !rapid || canSample : tableAim.settled(now));
         boolean aligned = flowerVolley
-                ? tableAim.flowerAim(now, live, gun.hiveObservationMissing() && !gun.isHiveCellTipped(false),
+                ? tableAim.flowerAim(now, live, gun.hiveObservationMissing() && !gun.isHiveCellTipped(audience),
                         onTarget, gun.commandedAngleDegrees(), test.pulses(), test.open())
                 : onTarget && live;
         if (aligned && !live) telemetry.addLine("Flower: holding last confirmed aim");
@@ -328,7 +345,7 @@ public abstract class RedNectarAuto extends OpMode {
                 || before == Stage.FLOWER_COLLECT || before == Stage.FAR_CLEAR
                 || before == Stage.FLOWER_CLEAR;
         // A reset can report READY at the origin. Never leave the start on that pose.
-        boolean validPose = ready && (!atStart || near(pose, HOME));
+        boolean validPose = ready && (!atStart || near(pose, home));
         if (recoverable && ((rapid && moving) || paused || !validPose)) {
             Velocity v = drive.velocity();
             boolean still = Math.hypot(v.vx, v.vy) < 2 && Math.abs(v.omega) < Math.toRadians(4);
@@ -379,7 +396,7 @@ public abstract class RedNectarAuto extends OpMode {
         double speed = gun.getFlywheelVelocity();
         if (before == Stage.COLLECT || before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH) samplePickup(System.nanoTime());
         if (getRuntime() >= 29.5) test.stop("auto deadline");
-        double headingError = Math.toDegrees(Math.IEEEremainder(pose.heading() - HOME.heading(), 2 * Math.PI));
+        double headingError = Math.toDegrees(Math.IEEEremainder(pose.heading() - home.heading(), 2 * Math.PI));
         // Acquire the top flower aim during collection, with the blocker still closed.
         boolean prepareTop = !test.leftFlower() && (before == Stage.FLOWER_FINISH
                 || (rapid && before == Stage.FLOWER_COLLECT));
@@ -398,7 +415,7 @@ public abstract class RedNectarAuto extends OpMode {
             }
         }
         // Check the starting location before authorizing the route.
-        if (before == Stage.WAIT_PINPOINT) aligned &= Math.hypot(pose.x()-HOME.x(), pose.y()-HOME.y()) <= 1.25;
+        if (before == Stage.WAIT_PINPOINT) aligned &= Math.hypot(pose.x()-home.x(), pose.y()-home.y()) <= 1.25;
         if (before == Stage.PRELOAD && ready) {
             target = Constants.flywheelTargetTps(pose) + preloadTrimTps;
             aim(pose);
@@ -418,7 +435,7 @@ public abstract class RedNectarAuto extends OpMode {
         if (before == Stage.FLOWER_COLLECT || before == Stage.FLOWER_FINISH
                 || before == Stage.FLOWER_SHOT) goalPath = flowerGoal(before);
         long sampleTime = System.nanoTime();
-        // The stationary preload has no Pedro path. Its shooting position is HOME.
+        // The stationary preload has no Pedro path. Its shooting position is home.
         boolean atGoal = before == Stage.PRELOAD && validPose;
         boolean done = false;
         int held = -1;
@@ -479,7 +496,7 @@ public abstract class RedNectarAuto extends OpMode {
             }
         }
         if ((before == Stage.SQUARE_UP || before == Stage.LEFT_APPROACH)
-                && ready && test.stage() == before
+                && ready && test.stage() == before && (!audienceReturn || !wasDown)
                 && flowerAlign.waiting(this, drive, path.endPose(), pose, done && atGoal, sampleTime)) {
             done = false;
         }
@@ -522,11 +539,15 @@ public abstract class RedNectarAuto extends OpMode {
                 exitFlower = Paths.line(pose, clear).constant(clear.heading())
                         .with(Constants.foresightConfig.maxPathSpeed.at(.40));
             } else if (stage == Stage.LEFT_APPROACH) {
-                leftApproach = rapid ? AutoPaths.RED.nectarWideLeftApproach(pose) : AutoPaths.RED.nectarLeftApproach(pose);
+                leftApproach = audienceReturn ? AutoPaths.RED.nectar25LeftApproach(pose)
+                        : rapid ? AutoPaths.RED.nectarWideLeftApproach(pose) : AutoPaths.RED.nectarLeftApproach(pose);
             } else if (stage == Stage.LEFT_SHOT_RETURN) {
-                leftShot = rapid ? AutoPaths.RED.nectarParkShot(pose) : AutoPaths.RED.nectarLeftShot(pose);
+                leftShot = audienceReturn ? AutoPaths.RED.nectar25AudienceShot(pose)
+                        : rapid ? AutoPaths.RED.nectarParkShot(pose) : AutoPaths.RED.nectarLeftShot(pose);
             } else if (stage == Stage.PARK) {
-                park = test.parkingForTip() ? AutoPaths.RED.nectarDirectPark(pose)
+                park = audienceReturn ? AutoPaths.RED.nectar25Park(pose,
+                        before == Stage.LEFT_SHOT_RETURN || before == Stage.FLOWER_CLEAR)
+                        : test.parkingForTip() ? AutoPaths.RED.nectarDirectPark(pose)
                         : Paths.line(pose, RED_PARK).constant(test.leftFlower() ? RED_PARK.heading() : Math.PI / 2)
                         .with(Constants.foresightConfig.maxPathSpeed.at(1.0));
             } else if (stage == Stage.FLOWER_BACK) {
@@ -568,7 +589,7 @@ public abstract class RedNectarAuto extends OpMode {
                     // Pre-position the turret while driving. Only aimFar at rest authorizes a shot.
                     if (rapid && (stage == Stage.CROSS || stage == Stage.LEFT_SHOT_RETURN)) {
                         gun.aimAtPointFromPivot(Constants.turretPivot(next.endPose()),
-                                Constants.hiveCellTarget(false, false),
+                                Constants.hiveCellTarget(audienceVolley(stage), false),
                                 tableOffset(stage), 0, telemetry);
                         preaimAngle = gun.commandedAngleDegrees();
                         preaimTime = System.nanoTime();
