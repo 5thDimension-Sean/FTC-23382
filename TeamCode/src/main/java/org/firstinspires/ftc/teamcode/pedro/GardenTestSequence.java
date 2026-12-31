@@ -255,11 +255,11 @@ public final class GardenTestSequence {
     private int emptySamples;
     private long emptySince = -1, lastFlower = -1;
 
-    // Keep breakaway power, easing down before the rollers contact the garden.
+    // Keep breakaway power, easing down slightly earlier for the last garden balls.
     public static double gardenSpeed(double remaining) {
-        if (!Double.isFinite(remaining)) return .22;
-        double u = Math.max(0, Math.min(1, (remaining - 12) / 10));
-        return .22 + .78 * u * u * (3 - 2 * u);
+        if (!Double.isFinite(remaining)) return .20;
+        double u = Math.max(0, Math.min(1, (remaining - 14) / 10));
+        return .20 + .80 * u * u * (3 - 2 * u);
     }
 
     private boolean lastPair() {
@@ -521,7 +521,8 @@ public final class GardenTestSequence {
         lostAt = -1;
         briefAimLoss = false;
         if (next != Stage.GARDEN) gardenArrivedAt = -1;
-        if (next == Stage.PARK || next == Stage.LEFT_SHOT_RETURN || next == Stage.LEFT_APPROACH) deployed = false;
+        if (next == Stage.PARK || next == Stage.LEFT_SHOT_RETURN
+                || (next == Stage.LEFT_APPROACH && !rapid)) deployed = false;
         if (next == Stage.LEFT_APPROACH) left = true;
         if (next == Stage.FLOWER_IN) flowerRetried = false;
         if (next == Stage.FLOWER_BACK) flowerRetried = true;
@@ -826,9 +827,8 @@ public final class GardenTestSequence {
                     if (!rapid) {
                         if (elapsed >= .85) enter(Stage.EXIT_FLOWER, now);
                     } else if (flowerRetried) {
-                        if (elapsed >= .25 || now - started >= LEFT_EXTENSION_END_NS) enter(Stage.EXIT_FLOWER, now);
-                    } else if (held == 0 && elapsed >= .20
-                            && now - started <= LEFT_EXTENSION_END_NS - RETAKE_NS) {
+                        if (elapsed >= .55 || now - started >= LEFT_EXTENSION_END_NS) enter(Stage.EXIT_FLOWER, now);
+                    } else if (elapsed >= .45 && needsRetake(held, now)) {
                         enter(Stage.FLOWER_BACK, now);
                     } else if (elapsed >= .78) {
                         long remaining = LEFT_EXTENSION_END_NS - (now - started);

@@ -86,7 +86,7 @@ public final class PairBlocker {
     }
 
     // Red corner autonomous uses a minimum speed instead of the TeleOp settling band.
-    boolean update(boolean permitted, double target, double measured, long now, double minimumTps) {
+    public boolean update(boolean permitted, double target, double measured, long now, double minimumTps) {
         if (!permitted || !Double.isFinite(target) || target <= 0
                 || !Double.isFinite(measured) || measured < 100) {
             phase = Phase.WAITING;
