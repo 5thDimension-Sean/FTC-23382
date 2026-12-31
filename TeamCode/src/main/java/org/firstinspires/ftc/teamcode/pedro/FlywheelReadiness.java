@@ -13,7 +13,8 @@ public final class FlywheelReadiness {
     private double lastTarget;
 
     public static final double MOVING_ENTRY_TPS = 45;
-    private static final double MOVING_DIP_TPS = 60;
+    public static final double FAST_MOTION_IPS = 25;
+    private static final double FAST_LOAD_BOOST_TPS = 30;
     private static final long BURST_DIP_NS = 450_000_000L;
     private static final double MAX_DIP_TPS = 220;
     private long dipSince = -1;
@@ -35,6 +36,10 @@ public final class FlywheelReadiness {
     // Call before trialFeed. Only count a measured drop after automatic feed
     // opened, never spin-up error or a rising moving-shot target by itself.
     public double burstTarget(double nominal, double measured) {
+        return burstTarget(nominal, measured, false);
+    }
+
+    public double burstTarget(double nominal, double measured, boolean fastMoving) {
         if (!Double.isFinite(nominal) || nominal <= 0) return 0;
         double reduced = Math.max(0, nominal - FIRST_SHOT_REDUCTION);
         if (!feeding) {
@@ -46,7 +51,7 @@ public final class FlywheelReadiness {
                 trim = 0;
             }
         }
-        return firstLoaded ? nominal : reduced;
+        return firstLoaded || fastMoving ? nominal : reduced;
     }
 
     // Wheel only. A missing intercept still closes the automatic blocker immediately.
@@ -73,6 +78,11 @@ public final class FlywheelReadiness {
     // Qualify once per burst. The Hub trace shows ball-load dips lasting up to
     // ~400 ms. A new, higher shot demand must not be mistaken for a ball load.
     public boolean trialFeed(boolean requested, double target, double measured, long now, boolean moving) {
+        return trialFeed(requested, target, measured, now, moving, false);
+    }
+
+    private boolean trialFeed(boolean requested, double target, double measured, long now,
+                              boolean moving, boolean fastMoving) {
         if (!requested || !(target > 0) || !Double.isFinite(target)
                 || !Double.isFinite(measured) || measured <= 0) {
             dipSince = -1;
@@ -94,7 +104,7 @@ public final class FlywheelReadiness {
             return feeding;
         }
 
-        if (deficit >= (moving ? MOVING_DIP_TPS : 80) && dipSince < 0) dipSince = now;
+        if (deficit >= (fastMoving ? 60 : 80) && dipSince < 0) dipSince = now;
         if (deficit <= MOVING_ENTRY_TPS) {
             dipSince = -1;
             lastReadyTarget = target;
@@ -136,7 +146,7 @@ public final class FlywheelReadiness {
         return Math.max(0, target - trim);
     }
 
-    private static final long TRANSFER_SETTLE_NS = 150_000_000L;
+    private static final long TRANSFER_SETTLE_NS = 100_000_000L;
     private long transferSince;
     private boolean slowingTransfer;
 
@@ -144,9 +154,15 @@ public final class FlywheelReadiness {
     // Keep the transfer slow during a speed recovery, but recheck all feed interlocks.
     public boolean rapidDriverFeed(boolean requested, boolean permitted, double target,
                                    double measured, long now, boolean moving) {
+        return rapidDriverFeed(requested, permitted, target, measured, now, moving, false);
+    }
+
+    public boolean rapidDriverFeed(boolean requested, boolean permitted, double target,
+                                   double measured, long now, boolean moving, boolean fastMoving) {
         if (requested && !slowingTransfer) transferSince = now;
         slowingTransfer = requested;
-        return trialFeed(requested && !transferSettling(now) && permitted, target, measured, now, moving);
+        return trialFeed(requested && !transferSettling(now) && permitted, target, measured, now,
+                moving, fastMoving);
     }
 
     public boolean transferSettling(long now) {
@@ -156,13 +172,18 @@ public final class FlywheelReadiness {
     // Qualify only the first ball in paired TeleOp. The wheel can regain speed
     // under load between timed pulses.
     public boolean driverFeed(boolean requested, double target, double measured, long now, boolean moving) {
+        return driverFeed(requested, target, measured, now, moving, false);
+    }
+
+    public boolean driverFeed(boolean requested, double target, double measured, long now,
+                              boolean moving, boolean fastMoving) {
         slowingTransfer = false;
         if (!requested || !Double.isFinite(target) || target <= 0
                 || !Double.isFinite(measured) || measured < 100) {
-            return trialFeed(false, target, measured, now, moving);
+            return trialFeed(false, target, measured, now, moving, fastMoving);
         }
-        if (!feeding) return trialFeed(true, target, measured, now, moving);
-        if (target - measured >= (moving ? MOVING_DIP_TPS : 80) && dipSince < 0) dipSince = now;
+        if (!feeding) return trialFeed(true, target, measured, now, moving, fastMoving);
+        if (target - measured >= (fastMoving ? 60 : 80) && dipSince < 0) dipSince = now;
         if (target - measured <= MOVING_ENTRY_TPS) dipSince = -1;
         return true;
     }
@@ -175,6 +196,10 @@ public final class FlywheelReadiness {
     private long driverAt;
 
     public double driverCommand(double target, double measured, long now) {
+        return driverCommand(target, measured, now, false);
+    }
+
+    public double driverCommand(double target, double measured, long now, boolean fastMoving) {
         long elapsed = now - driverAt;
         driverAt = now;
         double error = target - measured;
@@ -190,7 +215,9 @@ public final class FlywheelReadiness {
         }
         double boost = feeding && dipSince >= 0 && now - dipSince >= LOAD_BOOST_DELAY_NS
                 && now - dipSince < BURST_DIP_NS && error > MOVING_ENTRY_TPS ? LOAD_BOOST_TPS : 0;
-        return command(target + Math.max(compensation, boost), measured, now);
+        double fastBoost = fastMoving && feeding && error > MOVING_ENTRY_TPS
+                ? FAST_LOAD_BOOST_TPS : 0;
+        return command(target + Math.max(compensation, boost + fastBoost), measured, now);
     }
 
     public static boolean precision(double target) {

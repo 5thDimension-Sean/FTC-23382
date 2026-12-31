@@ -141,7 +141,7 @@ public class teleop extends OpMode {
     private boolean reducedFeed;
     private boolean blockerToggledOpen;
     private boolean shootingEnabled;
-    private boolean blockerWasOpen;
+    private boolean firingWasActive;
     private long lastBlockerRumble;
     private double batteryVoltage = Double.NaN;
     private long lastBatterySampleAt;
@@ -480,7 +480,7 @@ public class teleop extends OpMode {
         boolean tracking = poseReady && !turretCenteredMode && !manualTurret && !resetRequested && !outtakeRunning;
         // Keep the existing standalone start-relative target in the same frame as Pinpoint velocity.
         if (!confirmedFrame) cell = fieldToLocalAimFrame.invert().compose(turret.standaloneGoal());
-        Pose pivot = confirmedFrame ? Constants.turretPivot(fieldPose) : fieldPose;
+        Pose pivot = poseReady ? Constants.turretPivot(fieldPose) : fieldPose;
         double vx = still || !poseReady ? 0 : velocity.vx - velocity.omega * (pivot.y() - fieldPose.y());
         double vy = still || !poseReady ? 0 : velocity.vy + velocity.omega * (pivot.x() - fieldPose.x());
         double dx = cell.x() - pivot.x();
@@ -533,11 +533,11 @@ public class teleop extends OpMode {
         if (fieldMap) {
             preset = ShotTable.ownCornerPreset(wallDistance, speedPivot.y(), preset);
         }
-        ShotTable.Solution trial = hiveTrial() && tracking && confirmedFrame
+        ShotTable.Solution trial = hiveTrial() && tracking && cell != null && !guard.reacquiring()
                 ? shots.teleOpShot(dx, dy, vx, vy, referenced, correction) : null;
-        String trialState = !confirmedFrame ? "Face selected tags or set tape mark"
-                : !tracking ? "Tracking paused" : trial == null
-                ? "No valid intercept"
+        String trialState = !tracking ? "Tracking paused" : trial == null
+                ? !confirmedFrame ? "Waiting for usable odometry target" : "No valid intercept"
+                : !confirmedFrame ? "Odometry fallback (unverified)"
                 : trial.estimated ? "Extended range (estimated)"
                 : referenced ? "Model + full velocity lead" : "Range curve + lead (unaligned)";
         if (hiveTrial()) {
@@ -674,7 +674,10 @@ public class teleop extends OpMode {
         if (!shootingEnabled || !intakeRunning || calibrating) readiness.resetFirstShot();
         boolean stageBurst = hiveTrial() && intakeRunning && !calibrating && trial != null
                 && !outtakeRunning && !manualBlockerOpen && (shootingEnabled || !blockerToggledOpen);
-        double shotTarget = stageBurst ? readiness.burstTarget(nominal, flywheelVelocity) : nominal;
+        boolean fastMotionForBurst = hiveTrial() && !calibrating
+                && Math.hypot(vx, vy) >= FlywheelReadiness.FAST_MOTION_IPS;
+        double shotTarget = stageBurst
+                ? readiness.burstTarget(nominal, flywheelVelocity, fastMotionForBurst) : nominal;
         double flywheelTarget = intakeRunning || outtakeRunning ? shotTarget : 0;
         double minFeedTps = FlywheelReadiness.minimum(shotTarget);
         double cornerTrim = trial != null && zoneKnown && tracking && !calibrating && !holdTurret
@@ -696,7 +699,7 @@ public class teleop extends OpMode {
                 turret.setTurretAngleDegrees(heldAngle);
             } else if (manualTurret) {
                 turret.moveTurretManual(gamepad2.b ? 1 : 0);
-            } else if (hiveTrial() && !confirmedFrame) {
+            } else if (hiveTrial() && !confirmedFrame && !shootingEnabled) {
                 // Keep the camera straight ahead while the driver faces the selected tag row.
                 if (!guard.keepCameraAngle(now, turret.tagConfirmed())) turret.setTurretAngleDegrees(0);
             } else if (poseReady && Double.isFinite(velocity.omega)) {
@@ -712,10 +715,15 @@ public class teleop extends OpMode {
                     : guard.refreshed() ? "Updated" : "Odometry fallback");
         }
         if (!pickup) intake.sampleVelocity(now);
-        boolean tagReady = turret.tagAllowsFeed(automaticBurst, audienceSide, now);
+        // A valid field or odometry target can carry a shot through temporary
+        // AprilTag ambiguity. Keep the tipped-Hive interlock active.
+        boolean tagReady = turret.tagAllowsFeed(automaticBurst, audienceSide, now)
+                || (trial != null && !turret.isHiveCellTipped(audienceSide));
         boolean validTrial = trial != null && tagReady
                 && Double.isFinite(velocity.omega) && (!calibrating || chassisStill());
         boolean movingTrial = hiveTrial() && !calibrating && Math.hypot(vx, vy) > 5;
+        boolean fastMovingTrial = movingTrial
+                && Math.hypot(vx, vy) >= FlywheelReadiness.FAST_MOTION_IPS;
         if (movingTrial) minFeedTps = shotTarget - FlywheelReadiness.MOVING_ENTRY_TPS;
         if (hiveTrial()) {
             telemetry.addData("Fire mode", "%s / %s", pairBlocker.mode(),
@@ -726,28 +734,29 @@ public class teleop extends OpMode {
         if (!hiveTrial()) {
             shooting = readiness.update(autoFeed && tracking && confirmedFrame && tagReady, shotTarget, flywheelVelocity, now);
         } else if (pairedFire) {
-            boolean ready = readiness.driverFeed(autoFeed && validTrial, shotTarget, flywheelVelocity, now, movingTrial);
-            // While driving, the virtual range and target TPS move every loop.
+            boolean ready = readiness.driverFeed(autoFeed && validTrial, shotTarget, flywheelVelocity,
+                    now, movingTrial, fastMovingTrial);
+            // At fast motion, the virtual range and target TPS move every loop.
             // Requiring an 80 ms stationary ±20 TPS window after each pair can
-            // therefore strand the blocker in RECOVERY. Use the same ±45 TPS
-            // band that qualified the moving feed; stationary pairs retain the
-            // tighter settling check.
-            double recoveryMinimum = movingTrial
+            // strand the blocker in RECOVERY. Use the ±45 TPS moving-feed band
+            // only at fast speed; slow and stationary pairs retain the tighter
+            // settling check.
+            double recoveryMinimum = fastMovingTrial
                     ? shotTarget - FlywheelReadiness.MOVING_ENTRY_TPS : 0;
             shooting = pairBlocker.update(ready, shotTarget, flywheelVelocity, now, recoveryMinimum);
             telemetry.addData("Paired blocker", pairBlocker.phase());
-            if (movingTrial && pairBlocker.phase().equals("RECOVERY")) {
+            if (fastMovingTrial && pairBlocker.phase().equals("RECOVERY")) {
                 telemetry.addData("Pair recovery", "Moving band: %.0f TPS", recoveryMinimum);
             }
         } else {
             shooting = readiness.rapidDriverFeed(rapidFeed, autoFeed && validTrial, shotTarget,
-                    flywheelVelocity, now, movingTrial);
+                    flywheelVelocity, now, movingTrial, fastMovingTrial);
         }
         boolean tagGrace = shooting && !turret.tagConfirmed();
         automaticBurst = shooting;
         boolean blockerOpen = outtakeRunning || manualBlockerOpen || (blockerRequested && (!shootingEnabled || shooting));
         turret.moveBlocker(blockerOpen ? "open" : "close");
-        updateBlockerRumble(blockerOpen, now);
+        updateBlockerRumble(shootingEnabled && shooting, now);
 
         // Rapid feed stays slow through spin-up, firing and flywheel recovery.
         sequence.observe(intakeRunning && !blockerOpen,
@@ -846,7 +855,7 @@ public class teleop extends OpMode {
         }
 
         double command = hiveTrial() && !calibrating
-                ? readiness.driverCommand(flywheelTarget, flywheelVelocity, now)
+                ? readiness.driverCommand(flywheelTarget, flywheelVelocity, now, fastMovingTrial)
                 : readiness.command(flywheelTarget, flywheelVelocity, now);
         turret.setTeleOpVelocity(command, flywheelVelocity);
 
@@ -1146,16 +1155,16 @@ public class teleop extends OpMode {
                 && Math.hypot(velocity.vx, velocity.vy) < 2 && Math.abs(velocity.omega) < Math.toRadians(8);
     }
 
-    private void updateBlockerRumble(boolean open, long now) {
-        if (open) {
-            if (!blockerWasOpen || now - lastBlockerRumble >= TimeUnit.SECONDS.toNanos(1)) {
+    private void updateBlockerRumble(boolean firing, long now) {
+        if (firing) {
+            if (!firingWasActive || now - lastBlockerRumble >= TimeUnit.MILLISECONDS.toNanos(300)) {
                 gamepad1.rumble(100);
                 lastBlockerRumble = now;
             }
-        } else if (blockerWasOpen) {
+        } else if (firingWasActive) {
             gamepad1.stopRumble();
         }
-        blockerWasOpen = open;
+        firingWasActive = firing;
     }
 
     @Override
