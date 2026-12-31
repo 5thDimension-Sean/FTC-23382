@@ -438,7 +438,7 @@ public abstract class RedNectarAuto extends OpMode {
         // The stationary preload has no Pedro path. Its shooting position is home.
         boolean atGoal = before == Stage.PRELOAD && validPose;
         boolean done = false;
-        int held = -1;
+        int held = rapid ? inventory.estimate() : -1;
         if (goalPath != null && ready && test.stage() != Stage.STOPPED) {
             Pose end = goalPath.endPose();
             double dx = end.x() - pose.x(), dy = end.y() - pose.y();

@@ -89,7 +89,9 @@ public final class GardenTestSequence {
     // Reserve 3.5 s to park, 1 s to aim and at least 2.5 s for the volley.
     private static final long LEFT_EXTENSION_END_NS = 22_250_000_000L;
     private static final long RETAKE_NS = 800_000_000L;
+    private static final long RAPID_GARDEN_DWELL_NS = 450_000_000L;
     private boolean flowerRetried;
+    private long gardenArrivedAt = -1;
 
     // Goal minus pose. Continue through the staging point when the loader is
     // down and the chassis is already pointing down the left intake lane.
@@ -518,6 +520,7 @@ public final class GardenTestSequence {
     private void enter(Stage next, long now) {
         lostAt = -1;
         briefAimLoss = false;
+        if (next != Stage.GARDEN) gardenArrivedAt = -1;
         if (next == Stage.PARK || next == Stage.LEFT_SHOT_RETURN || next == Stage.LEFT_APPROACH) deployed = false;
         if (next == Stage.LEFT_APPROACH) left = true;
         if (next == Stage.FLOWER_IN) flowerRetried = false;
@@ -824,6 +827,9 @@ public final class GardenTestSequence {
                         if (elapsed >= .85) enter(Stage.EXIT_FLOWER, now);
                     } else if (flowerRetried) {
                         if (elapsed >= .25 || now - started >= LEFT_EXTENSION_END_NS) enter(Stage.EXIT_FLOWER, now);
+                    } else if (held == 0 && elapsed >= .20
+                            && now - started <= LEFT_EXTENSION_END_NS - RETAKE_NS) {
+                        enter(Stage.FLOWER_BACK, now);
                     } else if (elapsed >= .78) {
                         long remaining = LEFT_EXTENSION_END_NS - (now - started);
                         if (needsRetake(held, now) && (elapsed >= .95 || remaining <= RETAKE_NS + 100_000_000L))
@@ -876,7 +882,13 @@ public final class GardenTestSequence {
                     else if (stage == Stage.CROSS) {
                         enter(Stage.FAR_SHOT, now);
                     }
-                    else if (rapid && stage == Stage.GARDEN) enter(Stage.CROSS, now);
+                    else if (rapid && stage == Stage.GARDEN) {
+                        if (held >= 4) enter(Stage.CROSS, now);
+                        else if (gardenArrivedAt < 0) {
+                            gardenArrivedAt = now;
+                            status = "garden intake settle";
+                        } else if (now - gardenArrivedAt >= RAPID_GARDEN_DWELL_NS) enter(Stage.CROSS, now);
+                    }
                     else if (stage == Stage.BACK_UP) enter(Stage.REENTER, now);
                     else {
                         lightSamples = partialSamples = 0;
