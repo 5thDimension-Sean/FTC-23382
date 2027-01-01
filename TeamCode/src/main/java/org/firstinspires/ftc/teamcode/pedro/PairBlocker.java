@@ -28,6 +28,10 @@ public final class PairBlocker {
         return new PairBlocker(mode, AUTO_RECOVERY_MS * 1_000_000L);
     }
 
+    static PairBlocker autonomous(Mode mode, long recoveryMs) {
+        return new PairBlocker(mode, recoveryMs * 1_000_000L);
+    }
+
     private PairBlocker(Mode mode, long recoveryNs) {
         this.recoveryNs = recoveryNs;
         this.mode = mode;
@@ -87,6 +91,16 @@ public final class PairBlocker {
 
     // Red corner autonomous uses a minimum speed instead of the TeleOp settling band.
     public boolean update(boolean permitted, double target, double measured, long now, double minimumTps) {
+        return update(permitted, target, measured, now, minimumTps, PULSE_NS, recoveryNs);
+    }
+
+    boolean update(boolean permitted, double target, double measured, long now, double minimumTps,
+                   long pulseNs) {
+        return update(permitted, target, measured, now, minimumTps, pulseNs, recoveryNs);
+    }
+
+    boolean update(boolean permitted, double target, double measured, long now, double minimumTps,
+                   long pulseNs, long recoveryOverrideNs) {
         if (!permitted || !Double.isFinite(target) || target <= 0
                 || !Double.isFinite(measured) || measured < 100) {
             phase = Phase.WAITING;
@@ -100,7 +114,7 @@ public final class PairBlocker {
                 phase = Phase.FIRST;
                 break;
             case FIRST:
-                if (elapsed < PULSE_NS) return true;
+                if (elapsed < pulseNs) return true;
                 closeActivePulse(now);
                 return false;
             case GAP:
@@ -108,12 +122,12 @@ public final class PairBlocker {
                 phase = Phase.SECOND;
                 break;
             case SECOND:
-                if (elapsed < PULSE_NS) return true;
+                if (elapsed < pulseNs) return true;
                 closeActivePulse(now);
                 return false;
             case RECOVERY:
                 if (minimumTps > 0) {
-                    if (elapsed < recoveryNs || measured < minimumTps) return false;
+                    if (elapsed < recoveryOverrideNs || measured < minimumTps) return false;
                     phase = Phase.FIRST;
                     break;
                 }
@@ -123,7 +137,7 @@ public final class PairBlocker {
                 }
                 if (!stable) stableSince = now;
                 stable = true;
-                if (elapsed < recoveryNs || now - stableSince < STABLE_NS) return false;
+                if (elapsed < recoveryOverrideNs || now - stableSince < STABLE_NS) return false;
                 phase = Phase.FIRST;
                 break;
         }

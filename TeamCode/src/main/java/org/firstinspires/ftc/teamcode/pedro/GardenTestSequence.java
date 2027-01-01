@@ -91,17 +91,27 @@ public final class GardenTestSequence {
     private static final long RETAKE_NS = 800_000_000L;
     private static final long RAPID_GARDEN_DWELL_NS = 450_000_000L;
     private boolean flowerRetried;
+    private boolean hiveDownPickup;
+    private boolean leftLoaderReady;
     private long gardenArrivedAt = -1;
 
     // Goal minus pose. Continue through the staging point when the loader is
     // down and the chassis is already pointing down the left intake lane.
     public boolean canRollIntoLeft(double dx, double dy, double headingDeg) {
-        return rapid && stage == Stage.LEFT_APPROACH && deployed && !correcting
+        return rapid && stage == Stage.LEFT_APPROACH && leftLoaderReady && !correcting
                 && dx >= -2 && dx <= .5 && Math.abs(dy) <= .65 && Math.abs(headingDeg) <= 3;
     }
 
+    double flowerFinishSeconds(int held) {
+        if (hiveDownPickup) return held >= 4 ? 1.10 : 2.25;
+        return rapid ? .40 : .90;
+    }
+
     private boolean needsRetake(int held, long now) {
-        if (!rapid || flowerRetried || parkForTip || held < 0 || held >= 3) return false;
+        if (!rapid || flowerRetried || parkForTip || held < 0) return false;
+        // One-tip goes directly back to shoot, leaving more time for the fourth ball.
+        if (hiveDownPickup) return held < 4 && now - started <= 18_000_000_000L;
+        if (held >= 3) return false;
         return now - started <= (left ? LEFT_EXTENSION_END_NS - RETAKE_NS : 14_000_000_000L);
     }
     private long settledSince = -1, lastSettleSample = -1;
@@ -118,21 +128,24 @@ public final class GardenTestSequence {
     public double flowerSpeed(long now, double forwardIn, double lateralIn, double headingDeg) {
         boolean retry = stage == Stage.FLOWER_RETURN;
         double contactMargin = rapid && left ? .25 : .5;
+        double lateralLimit = hiveDownPickup ? 4.5 : .75;
         if ((!retry && stage != Stage.FLOWER_IN) || !deployed
                 || !(Double.isFinite(forwardIn) && forwardIn > contactMargin
-                && Math.abs(lateralIn) <= .75 && Math.abs(headingDeg) <= 4)) return .20;
-        if (rapid && retry) return .35;
+                && Math.abs(lateralIn) <= lateralLimit && Math.abs(headingDeg) <= 4)) return .20;
+        if (rapid && retry) return hiveDownPickup ? .75 : .35;
         // Start the first push earlier, keeping the same physical contact target.
         if (forwardIn > (retry ? 4 : 4.5)) {
             if (flowerPushStart >= 0) return .20;
+        if (hiveDownPickup && !retry) return .95;
             return retry ? .30 : .35;
         }
         if (flowerPushStart < 0) flowerPushStart = now;
-        long duration = retry ? 300_000_000L : 350_000_000L;
+        long duration = hiveDownPickup ? (retry ? 700_000_000L : 800_000_000L)
+                : retry ? 300_000_000L : 350_000_000L;
         // Keep the left approach fast until the final quarter inch.
         if (rapid && left && forwardIn > .25) return .60;
         if (now - flowerPushStart >= duration) return .20;
-        if (rapid) return .60;
+        if (rapid) return hiveDownPickup ? .80 : .60;
         return retry ? .40 : .50;
     }
 
@@ -325,6 +338,7 @@ public final class GardenTestSequence {
     // and takes over again before FLOWER_SHOT to back away and re-aim.
     static GardenTestSequence topPickup(long started, long now, double minimumTps) {
         GardenTestSequence pickup = rapidTwoTip(started, minimumTps);
+        pickup.hiveDownPickup = true;
         pickup.enter(Stage.SQUARE_UP, now);
         return pickup;
     }
@@ -493,9 +507,10 @@ public final class GardenTestSequence {
                 : stage == Stage.FAR_SHOT ? gardenShotTps(range, x, y) : flowerShotTps(range, x, y);
         if (!rapid || (stage != Stage.FAR_SHOT && stage != Stage.FLOWER_SHOT) || base <= 0) return base;
         double transferBoost = ShotTable.rapidFeedBoost(range, true, x, y);
-        // Separate rapid trims for the three distances. The 18:29 run sent
-        // both parked shots past the red opening and the top volley ran high.
-        double reduction = stage == Stage.FAR_SHOT ? 75 : 35;
+        // The audience return uses different shot locations from the park route.
+        double reduction = 35;
+        if (stage == Stage.FAR_SHOT) reduction = audienceReturn ? 75 : 65;
+        else if (left && !audienceReturn) reduction = 55;
         return base + transferBoost - reduction;
     }
 
@@ -773,7 +788,11 @@ public final class GardenTestSequence {
                 // Match TeleOp's paired sequence. The wheel must qualify against
                 // its shot target, and each pair waits for the same recovery band.
                 boolean ready = readiness.driverFeed(true, target, measured, now, false);
-                boolean next = gate.update(ready, target, measured, now);
+                // Give the last preload ball more time to clear the blocker.
+                boolean next = stage == Stage.PRELOAD && pulses == 3
+                        ? gate.update(ready, target, measured, now, 0,
+                                200_000_000L, PairBlocker.AUTO_RECOVERY_MS * 1_000_000L)
+                        : gate.update(ready, target, measured, now);
                 status = ready ? gate.phase() : "waiting for TeleOp flywheel speed";
                 if (open && !next) closedSince = now;
                 if (open && !next && ++pulses == 4) {
@@ -847,8 +866,11 @@ public final class GardenTestSequence {
                 }
                 break;
             case FLOWER_FINISH:
-                if (!atGoal) stop("lost flower alignment");
-                else if (elapsed >= (rapid ? .40 : .90)) {
+                // The bounded retry return can finish early while still short.
+                // Hive Down keeps feeding while the robot completes the last
+                // inches instead of terminating the entire autonomous.
+                if (!atGoal && !hiveDownPickup) stop("lost flower alignment");
+                else if (atGoal && elapsed >= flowerFinishSeconds(held)) {
                     if (needsRetake(held, now)) enter(Stage.FLOWER_BACK, now);
                     else enter(parkForTip ? Stage.EXIT_FLOWER : Stage.FLOWER_SHOT, now);
                 }
@@ -887,8 +909,7 @@ public final class GardenTestSequence {
                     if (!atGoal) stop("missed endpoint");
                     else if (stage == Stage.CROSS) {
                         enter(Stage.FAR_SHOT, now);
-                    }
-                    else if (rapid && stage == Stage.GARDEN) {
+                    } else if (rapid && stage == Stage.GARDEN) {
                         if (held >= 4) enter(Stage.CROSS, now);
                         else if (gardenArrivedAt < 0) {
                             gardenArrivedAt = now;
